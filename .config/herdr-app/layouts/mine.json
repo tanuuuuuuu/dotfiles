@@ -227,29 +227,6 @@
           "window_drag": true
         },
         {
-          "id": "clock",
-          "type": "block",
-          "size": {
-            "px": 56
-          },
-          "content": {
-            "mod": "clock"
-          }
-        },
-        {
-          "id": "usage-side",
-          "type": "block",
-          "size": {
-            "px": 84
-          },
-          "content": {
-            "mod": "agent-usage",
-            "props": {
-              "role": "side"
-            }
-          }
-        },
-        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -288,6 +265,29 @@
             "color": "border",
             "hover": "accent",
             "active": "accent"
+          }
+        },
+        {
+          "id": "clock",
+          "type": "block",
+          "size": {
+            "px": 56
+          },
+          "content": {
+            "mod": "clock"
+          }
+        },
+        {
+          "id": "usage-side",
+          "type": "block",
+          "size": {
+            "px": 84
+          },
+          "content": {
+            "mod": "agent-usage",
+            "props": {
+              "role": "side"
+            }
           }
         },
         {
