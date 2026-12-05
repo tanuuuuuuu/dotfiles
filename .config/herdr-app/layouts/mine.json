@@ -227,19 +227,6 @@
           "window_drag": true
         },
         {
-          "id": "usage-side",
-          "type": "block",
-          "size": {
-            "px": 62
-          },
-          "content": {
-            "mod": "agent-usage",
-            "props": {
-              "role": "side"
-            }
-          }
-        },
-        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -278,6 +265,19 @@
             "color": "border",
             "hover": "accent",
             "active": "accent"
+          }
+        },
+        {
+          "id": "usage-side",
+          "type": "block",
+          "size": {
+            "px": 62
+          },
+          "content": {
+            "mod": "agent-usage",
+            "props": {
+              "role": "side"
+            }
           }
         },
         {
