@@ -125,6 +125,12 @@ if [ -d ~/.config/herdr-app ] && [ ! -L ~/.config/herdr-app ]; then
 fi
 ln -sfn "$DOTFILES_DIR/.config/herdr-app" ~/.config/herdr-app
 
+# terminal-browser（Herdr アプリ内ブラウザ）も、自分で設定を書き換えるのでフォルダ単位でリンクする
+if [ -d ~/.config/terminal-browser ] && [ ! -L ~/.config/terminal-browser ]; then
+    rm -rf ~/.config/terminal-browser
+fi
+ln -sfn "$DOTFILES_DIR/.config/terminal-browser" ~/.config/terminal-browser
+
 # raycast script-commandsはディレクトリ全体をシンボリックリンク
 if [ -d ~/.config/raycast/script-commands ] && [ ! -L ~/.config/raycast/script-commands ]; then
     rm -rf ~/.config/raycast/script-commands

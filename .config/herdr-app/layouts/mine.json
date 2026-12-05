@@ -270,24 +270,24 @@
         {
           "id": "clock",
           "type": "block",
-          "size": {
-            "px": 56
-          },
           "content": {
             "mod": "clock"
+          },
+          "size": {
+            "px": 56
           }
         },
         {
           "id": "usage-side",
           "type": "block",
-          "size": {
-            "px": 84
-          },
           "content": {
             "mod": "agent-usage",
             "props": {
               "role": "side"
             }
+          },
+          "size": {
+            "px": 84
           }
         },
         {
@@ -318,10 +318,6 @@
         {
           "id": "tabs-row",
           "type": "row",
-          "size": {
-            "px": 46
-          },
-          "resizable": false,
           "children": [
             {
               "id": "tabs",
@@ -334,14 +330,18 @@
             {
               "id": "github-button",
               "type": "block",
-              "size": {
-                "px": 88
-              },
               "content": {
                 "mod": "github-button"
+              },
+              "size": {
+                "px": 88
               }
             }
-          ]
+          ],
+          "size": {
+            "px": 46
+          },
+          "resizable": false
         },
         {
           "id": "work-body",
@@ -517,5 +517,8 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs/preview.svg"
+  "preview": "mods/sheet-tabs/preview.svg",
+  "link_handlers": [
+    "browser-link"
+  ]
 }

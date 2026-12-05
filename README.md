@@ -22,6 +22,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 |                | Claude Code                | コーディングエージェント              |
 |                | herdr                      | AIエージェント用ターミナルマルチプレクサ |
 |                | Herdr アプリ               | herdr のデスクトップアプリ版          |
+|                | terminal-browser           | Herdr アプリ内で使うブラウザ          |
 |                | lazygit                    | git 操作 TUI                          |
 |                | git-delta                  | git diff の色付け（pager）            |
 |                | yazi                       | ファイルマネージャ TUI                |
@@ -46,6 +47,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 │   ├── nvim/              # Neovim 設定
 │   ├── mise/              # ランタイム管理設定
 │   ├── positron/          # Positron 設定（macOS 固有パスへリンク）
+│   ├── terminal-browser/  # terminal-browser 設定（フォルダごとリンク）
 │   ├── raycast/           # Raycast スクリプト
 │   ├── starship.toml      # プロンプト設定
 │   └── uv/                # Python パッケージ管理設定

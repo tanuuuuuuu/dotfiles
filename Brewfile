@@ -53,6 +53,7 @@ cask "quarto"
 cask "raindropio"
 cask "raycast"
 cask "slack"
+cask "terminal-browser"  # ターミナルのペイン内に描く Chromium（Herdr アプリ内ブラウザ。mod browser-link から起動）
 cask "transmit"
 cask "raspberry-pi-imager"
 brew "wget"

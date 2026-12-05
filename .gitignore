@@ -18,6 +18,8 @@ token.json
 .claude/tmp/
 .claude/skills/synced/
 .claude/skills/.trash/
+# terminal-browser が自分で置くスキルへのリンク（リンク先は Homebrew の版番号入りの場所）
+.claude/skills/terminal-browser
 
 # Herdr アプリ: ~/.config/herdr-app をフォルダごとリンクしている。
 # 中身の大半はアプリが書く同梱ファイルと状態なので、自分の設定だけを追跡する。
@@ -48,6 +50,8 @@ token.json
 !.config/herdr-app/mods/github-button/
 # clock: 自作。サイドバーのデジタル時計
 !.config/herdr-app/mods/clock/
+# browser-link: 自作。決めたサイトのリンクをアプリ内のブラウザ（terminal-browser）で開く
+!.config/herdr-app/mods/browser-link/
 # アプリが mod フォルダに自動で置く型定義と補完設定。動作には不要
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json
