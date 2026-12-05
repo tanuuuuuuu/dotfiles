@@ -281,7 +281,8 @@ export default class Glance {
     const calm = x.level === "ok" && !x.old && Boolean(resets);
     const color = x.old ? t.dim : x.level === "ok" ? t.muted : levelColor(x.level, t);
     const footer = h_flex().id("usage-forecast").gap(6).items_center().text_size(11.5)
-      .tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n"))
+      // 手元の変更: 平常時は吹き出しを出さない（バーと同じ数字を繰り返すだけなので）。警告時だけ出す
+      .when(!calm, (d) => d.tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n")))
       .when(Boolean(x.agent) && !calm, (d) => d.child(agentIcon(x.agent, 12)))
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(calm ? `resets ${shortWhen(resets, Date.now())}` : x.words));
     if (x.rate && width >= 250) footer.child(div().flex_none().font_family(mono).text_size(11).text_color(t.muted).child(x.rate));

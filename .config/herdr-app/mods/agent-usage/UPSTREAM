@@ -6,3 +6,4 @@ commit d901e7a8e7d25c74f06e7f3b6d38f840bee0a571 (2026-12-05) の packages/agent-
 Claude の制限値は ~/.claude/statusline/.usage-cache.json から読まれる。このファイルは dotfiles の .claude/statusline.sh が書き出す
 手元の変更: glance.js のウィジェットに見出し「Claude usage」を追加
 手元の変更: glance.js のウィジェットから手動の更新ボタンを削除（自動更新のみ）
+手元の変更: glance.js のフッターの吹き出しを平常時は出さない（警告時のみ）
