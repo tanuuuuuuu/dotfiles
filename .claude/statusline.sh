@@ -93,22 +93,23 @@ SEVEN_D=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty
 FIVE_H_RESETS=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
 SEVEN_D_RESETS=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
 
-if [ -n "$FIVE_H" ] && [ -n "$SEVEN_D" ]; then
+# 5h と 7d は届いたものだけ出す（5h 制限が無いプランでは 7d だけが届く）
+LIMIT_PARTS=""
+if [ -n "$FIVE_H" ]; then
     FIVE_COLOR=$(color_for_pct "$FIVE_H")
-    SEVEN_COLOR=$(color_for_pct "$SEVEN_D")
-
     FIVE_BAR=$(make_bar "$FIVE_H" "$FIVE_COLOR")
-    SEVEN_BAR=$(make_bar "$SEVEN_D" "$SEVEN_COLOR")
-
     FIVE_RESET=$(format_reset_hm "$FIVE_H_RESETS")
-    SEVEN_RESET=$(format_reset_md "$SEVEN_D_RESETS")
-
     FIVE_RESET_PART=""
     [ -n "$FIVE_RESET" ] && FIVE_RESET_PART=" ${DIM}↻${FIVE_RESET}${RESET}"
+    LIMIT_PARTS="${LIMIT_PARTS} ${DIM}|${RESET} 5h ${FIVE_BAR} ${FIVE_COLOR}${FIVE_H}%${RESET}${FIVE_RESET_PART}"
+fi
+if [ -n "$SEVEN_D" ]; then
+    SEVEN_COLOR=$(color_for_pct "$SEVEN_D")
+    SEVEN_BAR=$(make_bar "$SEVEN_D" "$SEVEN_COLOR")
+    SEVEN_RESET=$(format_reset_md "$SEVEN_D_RESETS")
     SEVEN_RESET_PART=""
     [ -n "$SEVEN_RESET" ] && SEVEN_RESET_PART=" ${DIM}↻${SEVEN_RESET}${RESET}"
-
-    echo -e "${CTX_PART} ${DIM}|${RESET} 5h ${FIVE_BAR} ${FIVE_COLOR}${FIVE_H}%${RESET}${FIVE_RESET_PART} ${DIM}|${RESET} 7d ${SEVEN_BAR} ${SEVEN_COLOR}${SEVEN_D}%${RESET}${SEVEN_RESET_PART}"
-else
-    echo -e "${CTX_PART}"
+    LIMIT_PARTS="${LIMIT_PARTS} ${DIM}|${RESET} 7d ${SEVEN_BAR} ${SEVEN_COLOR}${SEVEN_D}%${RESET}${SEVEN_RESET_PART}"
 fi
+
+echo -e "${CTX_PART}${LIMIT_PARTS}"
