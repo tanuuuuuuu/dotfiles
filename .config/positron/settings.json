@@ -1,4 +1,5 @@
 {
+    "terminal.integrated.enableImages": true,
     "workbench.colorTheme": "Default Positron Dark",
     "files.associations": {
         // renv.lock は中身が JSON だが拡張子が .lock なので明示的に紐付ける
