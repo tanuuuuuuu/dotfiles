@@ -240,9 +240,11 @@ export default class Glance {
   }
 
   side(t, rows, width) {
+    // 手元の変更: 上の Time の区画との間に区切り線を引く（Time の上の線と同じ体裁）
     const el = v_flex().id("usage-side").size_full().px(16).justify_center().gap(4).cursor_pointer()
+      .border_t(1).border_color(t.border)
       .hover((st) => st.bg(t.hover)).on_click(() => this.open());
-    // 手元の変更: Spaces と同じ体裁の見出しを付ける（レイアウト側の枠の高さも 62 → 84 に広げてある）
+    // 手元の変更: Spaces と同じ体裁の見出しを付ける（レイアウト側の枠の高さも 62 → 94 に広げてある。上の区切り線との間に Time の区画と同じくらいの余白を取るため）
     el.child(div().h(18).flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Claude usage"));
     if (!rows.length) return el.child(h_flex().items_center()
       .child(div().flex_1().text_size(11.5).text_color(t.dim).child("No reading yet")));
