@@ -30,29 +30,21 @@ BROWSER = "terminal-browser"
 STARTUP_WAIT = 12
 
 
-def run(args, env=None):
+def run(args):
     """コマンドを実行して標準出力を返す。失敗したら None"""
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=10, env=env)
+        r = subprocess.run(args, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
 
 
-def run_json(args, env=None):
-    out = run(args, env)
+def run_json(args):
+    out = run(args)
     try:
         return json.loads(out) if out else None
     except json.JSONDecodeError:
         return None
-
-
-def browser_env():
-    # アプリのターミナルは TERM_PROGRAM=ghostty を名乗るので、付けたままだと terminal-browser が
-    # 「Ghostty の中にいる」と誤認して一覧やタブ追加に失敗する（zenbu-labs/terminal-browser#291）
-    env = dict(os.environ)
-    env.pop("TERM_PROGRAM", None)
-    return env
 
 
 def find_me(me):
@@ -68,8 +60,10 @@ def find_me(me):
 
 def browser_in_tab(others):
     """同じタブで動いているブラウザを返す。terminal-browser はアプリのペインを知らないので tty で突き合わせる"""
-    browsers = (run_json([BROWSER, "ls", "--all", "--json"], browser_env()) or {}).get("browsers", [])
-    if not browsers or not others:
+    if not others:
+        return None
+    browsers = (run_json([BROWSER, "ls", "--all", "--json"]) or {}).get("browsers", [])
+    if not browsers:
         return None
     pids = []
     for address in others:
@@ -79,8 +73,8 @@ def browser_in_tab(others):
             pids.append(str(pid))
     if not pids:
         return None
-    ttys = {f"/dev/{line.split()[1]}" for line in (run(["ps", "-o", "pid=,tty=", "-p", ",".join(pids)]) or "").splitlines()
-            if len(line.split()) == 2}
+    rows = [line.split() for line in (run(["ps", "-o", "pid=,tty=", "-p", ",".join(pids)]) or "").splitlines()]
+    ttys = {f"/dev/{row[1]}" for row in rows if len(row) == 2}
     return next((b for b in browsers if b.get("tty") in ttys), None)
 
 
@@ -92,7 +86,7 @@ def open_artifact(url, me):
     if browser:
         if any(str(tab.get("url", "")).startswith(url) for tab in browser.get("tabs", [])):
             return
-        run([BROWSER, "new-tab", "--browser", browser["key"], url], browser_env())
+        run([BROWSER, "new-tab", "--browser", browser["key"], url])
         return
     run(["herdr-app", "do", "pane.split", "--direction", "right", "--pane", pane,
          "--argv", json.dumps([BROWSER, "open", url])])
@@ -111,6 +105,10 @@ def main():
     me = os.environ.get("HC_TERMINAL_ID")
     if not me or not shutil.which("herdr-app") or not shutil.which(BROWSER) or not shutil.which("hc"):
         return
+    # アプリのターミナルは TERM_PROGRAM=ghostty を名乗るので、付けたままだと terminal-browser が
+    # 「Ghostty の中にいる」と誤認して一覧やタブ追加に失敗する（zenbu-labs/terminal-browser#291）。
+    # 他のコマンド（herdr-app / hc / ps）はこの変数に依存しないので、ここで一度だけ環境から外す
+    os.environ.pop("TERM_PROGRAM", None)
     try:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
