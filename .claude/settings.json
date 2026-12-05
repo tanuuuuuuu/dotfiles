@@ -92,6 +92,19 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude-artifacts__(publish_version|publish_files|edit_version)|Artifact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/artifact-open-in-herdr.py",
+            "timeout": 30,
+            "async": true
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
