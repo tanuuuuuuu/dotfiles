@@ -49,17 +49,6 @@ format_reset_hm() {
     TZ=Asia/Tokyo date -j -f "%s" "$epoch" "+%-H:%M" 2>/dev/null || echo ""
 }
 
-# epoch → JST のリセット時刻文字列 (7d用: 24 時間以内なら H:MM、それより先は m/d)
-format_reset_7d() {
-    local epoch=$1
-    if [ -z "$epoch" ] || [ "$epoch" = "0" ] || [ "$epoch" = "null" ]; then echo ""; return; fi
-    if [ $((epoch - $(date +%s))) -lt 86400 ]; then
-        format_reset_hm "$epoch"
-    else
-        TZ=Asia/Tokyo date -j -f "%s" "$epoch" "+%-m/%-d" 2>/dev/null || echo ""
-    fi
-}
-
 # --- 1行目: ディレクトリ (ブランチ) ---
 GIT_INFO=""
 if git -C "$CURRENT_DIR" rev-parse --git-dir > /dev/null 2>&1; then
@@ -90,14 +79,12 @@ fi
 CTX_BAR=$(make_bar "$PCT" "$CTX_COLOR")
 CTX_PART="ctx ${CTX_BAR} ${CTX_COLOR}${CTX_PCT}%${RESET}"
 
-# --- 2行目: コンテキスト | 5h | 7d を1行で表示 ---
+# --- 2行目: コンテキスト | 5h を1行で表示 ---
+# 週次（7d）の使用率は Herdr アプリのサイドバー（Agent Usage）で見るので、ここには出さない
 FIVE_H=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty' | cut -d. -f1)
-SEVEN_D=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty' | cut -d. -f1)
-
 FIVE_H_RESETS=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
-SEVEN_D_RESETS=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
 
-# 5h と 7d は届いたものだけ出す（5h 制限が無いプランでは 7d だけが届く）
+# 5h は届いたときだけ出す（5h 制限が無いプランでは届かない）
 LIMIT_PARTS=""
 if [ -n "$FIVE_H" ]; then
     FIVE_COLOR=$(color_for_pct "$FIVE_H")
@@ -107,10 +94,11 @@ if [ -n "$FIVE_H" ]; then
     [ -n "$FIVE_RESET" ] && FIVE_RESET_PART=" ${DIM}↻${FIVE_RESET}${RESET}"
     LIMIT_PARTS="${LIMIT_PARTS} ${DIM}|${RESET} 5h ${FIVE_BAR} ${FIVE_COLOR}${FIVE_H}%${RESET}${FIVE_RESET_PART}"
 fi
-# --- モデル別の週次制限（Fable など）---
-# statusLine の入力には全体の 7d しか来ない。モデル別の枠は claude CLI への内部問い合わせ
-# (get_usage) でしか取れないので、結果を 5 分おきにバックグラウンドで取得してキャッシュから表示する。
-# 内部インターフェースのため Claude Code の更新で取れなくなることがある（その場合は表示が消えるだけ）。
+
+# --- 週次制限の取得（表示はしない。Herdr アプリの Agent Usage に渡すため）---
+# statusLine の入力には全体の 7d しか来ない。モデル別（Fable など）の枠は claude CLI への内部問い合わせ
+# (get_usage) でしか取れないので、5 分おきにバックグラウンドで取得してファイルに書き出す。
+# 内部インターフェースのため Claude Code の更新で取れなくなることがある（その場合はアプリ側の表示が止まるだけ）。
 USAGE_DIR="$HOME/.cache/claude-statusline"
 USAGE_CACHE="$USAGE_DIR/usage.json"
 USAGE_STAMP="$USAGE_DIR/last-attempt"
@@ -162,34 +150,6 @@ NOW=$(date +%s)
 if [ $((NOW - $(file_mtime "$USAGE_STAMP"))) -ge 300 ]; then
     mkdir -p "$USAGE_DIR" && touch "$USAGE_STAMP"
     ( refresh_model_usage < /dev/null > /dev/null 2>&1 & )
-fi
-
-# 1 時間以上更新できていないキャッシュは古い数字を見せないよう出さない
-MODEL_PARTS=""
-if [ -f "$USAGE_CACHE" ] && [ $((NOW - $(file_mtime "$USAGE_CACHE"))) -lt 3600 ]; then
-    while IFS=$'\t' read -r M_NAME M_PCT; do
-        [ -z "$M_NAME" ] && continue
-        M_COLOR=$(color_for_pct "$M_PCT")
-        M_BAR=$(make_bar "$M_PCT" "$M_COLOR")
-        MODEL_PARTS="${MODEL_PARTS} ${M_NAME} ${M_BAR} ${M_COLOR}${M_PCT}%${RESET}"
-    done < <(jq -r '.limits[]? | select(.kind == "weekly_scoped" and .scope.model.display_name != null)
-                    | [.scope.model.display_name, (.percent | floor)] | @tsv' "$USAGE_CACHE" 2>/dev/null)
-fi
-
-# 7d は全体とモデル別を 1 グループにまとめ、リセット時刻は最後に 1 回だけ出す
-# モデル別（今効いている枠）を先、全体を後に置く
-# 例: 7d Fable ███░ 37% All █░ 19% ↻3:00（モデル別が無いときは 7d █░ 19% ↻3:00）
-if [ -n "$SEVEN_D" ] || [ -n "$MODEL_PARTS" ]; then
-    SEVEN_PART=" ${DIM}|${RESET} 7d${MODEL_PARTS}"
-    if [ -n "$SEVEN_D" ]; then
-        SEVEN_COLOR=$(color_for_pct "$SEVEN_D")
-        SEVEN_BAR=$(make_bar "$SEVEN_D" "$SEVEN_COLOR")
-        [ -n "$MODEL_PARTS" ] && SEVEN_PART="${SEVEN_PART} All"
-        SEVEN_PART="${SEVEN_PART} ${SEVEN_BAR} ${SEVEN_COLOR}${SEVEN_D}%${RESET}"
-    fi
-    SEVEN_RESET=$(format_reset_7d "$SEVEN_D_RESETS")
-    [ -n "$SEVEN_RESET" ] && SEVEN_PART="${SEVEN_PART} ${DIM}↻${SEVEN_RESET}${RESET}"
-    LIMIT_PARTS="${LIMIT_PARTS}${SEVEN_PART}"
 fi
 
 echo -e "${CTX_PART}${LIMIT_PARTS}"
