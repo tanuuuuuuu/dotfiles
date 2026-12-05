@@ -40,6 +40,7 @@ token.json
 !.config/herdr-app/mods/file-editor/
 !.config/herdr-app/mods/git-diff/
 !.config/herdr-app/mods/project-search/
+!.config/herdr-app/mods/agent-usage/
 # アプリが mod フォルダに自動で置く型定義と補完設定。動作には不要
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json

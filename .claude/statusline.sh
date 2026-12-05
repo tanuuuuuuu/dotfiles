@@ -135,7 +135,27 @@ refresh_model_usage() {
     wait "$pid" 2>/dev/null
     grep -m1 '"control_response"' "$out" 2>/dev/null \
         | jq -c '.response.response.rate_limits // empty' > "$USAGE_CACHE.new" 2>/dev/null
-    [ -s "$USAGE_CACHE.new" ] && mv "$USAGE_CACHE.new" "$USAGE_CACHE"
+    [ -s "$USAGE_CACHE.new" ] && mv "$USAGE_CACHE.new" "$USAGE_CACHE" || return
+
+    # Herdr アプリの Agent Usage mod 用: 週次枠を mod が読む形式で書き出す。
+    # - sevenDay: 最も消費が進んでいる枠（Fable しか使わなければ Fable の枠）。予測はこの枠で行われる
+    # - label: その枠の名前。other: もう一方の枠（全モデル合計）で、ウィジェットの 2 行目に出る
+    # リセット時刻は取得のたびに 1 秒未満ずれるので、別の週と誤認されないよう分単位に丸める
+    local side="$HOME/.claude/statusline"
+    mkdir -p "$side" || return
+    jq -c '
+        def reset_ms: try ((.resets_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) / 60 | round * 60000) catch null;
+        def pct: .percent_precise // .percent;
+        def name: .scope.model.display_name // "All";
+        [.limits[]? | select(.group == "weekly" and pct != null)] as $all
+        | ($all | max_by(pct)) as $top
+        | select($top != null)
+        | ([$all[] | select(. != $top)] | max_by(pct)) as $second
+        | {sevenDay: ($top | pct), sevenDayResets: ($top | reset_ms), label: ($top | name)}
+          + (if $second != null and ($second | reset_ms) != null
+             then {other: {label: ($second | name), pct: ($second | pct), resets: ($second | reset_ms)}} else {} end)
+        | select(.sevenDayResets != null)' "$USAGE_CACHE" > "$side/.usage-cache.json.new" 2>/dev/null
+    [ -s "$side/.usage-cache.json.new" ] && mv "$side/.usage-cache.json.new" "$side/.usage-cache.json"
 }
 
 NOW=$(date +%s)
