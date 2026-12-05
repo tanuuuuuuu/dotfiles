@@ -234,15 +234,18 @@ export default class Glance {
   }
 
   tip(x) {
-    return `${x.label}${x.weekly ? " week" : ""} · ${x.pct}% used · ${x.words}${x.rate ? ` · last hour ${x.rate}` : ""}`;
+    // 手元の変更: 吹き出しにも、余裕があるときは予測の一文を入れない
+    const name = x.weekly && !x.label.includes("(7d)") ? `${x.label} week` : x.label;
+    return `${name} · ${x.pct}% used${x.level === "ok" && !x.old ? "" : ` · ${x.words}`}${x.rate ? ` · last hour ${x.rate}` : ""}`;
   }
 
   side(t, rows, width) {
     const el = v_flex().id("usage-side").size_full().px(16).justify_center().gap(4).cursor_pointer()
       .hover((st) => st.bg(t.hover)).on_click(() => this.open());
+    // 手元の変更: Spaces と同じ体裁の見出しを付ける（レイアウト側の枠の高さも 62 → 84 に広げてある）
+    el.child(div().h(18).flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Claude usage"));
     if (!rows.length) return el.child(h_flex().items_center()
-      .child(div().flex_1().text_size(11.5).text_color(t.dim).child("No reading yet"))
-      .child(this.refreshButton(t)));
+      .child(div().flex_1().text_size(11.5).text_color(t.dim).child("No reading yet")));
 
     const mono = MONO();
     if (rows.length === 1) {
@@ -271,11 +274,11 @@ export default class Glance {
       }
     }
 
-    const x = widgetForecast(rows, this.hoverAgent);
     // 手元の変更: 余裕があるときは予測の一文の代わりにリセット時刻を出す。
-    // 行にカーソルを乗せたときと、警告（tight / dry）のときは上流どおり予測を出す。
+    // 予測（heading for …）を出すのは警告（tight / dry）のときだけ。行にカーソルを乗せても切り替えない。
+    const x = widgetForecast(rows, null);
     const resets = rows.find((r) => r.resets)?.resets;
-    const calm = !this.hoverAgent && x.level === "ok" && !x.old && Boolean(resets);
+    const calm = x.level === "ok" && !x.old && Boolean(resets);
     const color = x.old ? t.dim : x.level === "ok" ? t.muted : levelColor(x.level, t);
     const footer = h_flex().id("usage-forecast").gap(6).items_center().text_size(11.5)
       .tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n"))
@@ -285,7 +288,8 @@ export default class Glance {
     const working = agents().filter((a) => a.status === "working").length;
     if (working) footer.child(div().size(5).rounded(2.5).flex_none().bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1600 }))
       .child(div().flex_none().text_color(t.muted).child(String(working)));
-    return el.child(footer.child(this.refreshButton(t)));
+    // 手元の変更: 手動の更新ボタンは出さない（1 分ごとに自動で読み直すので不要）
+    return el.child(footer);
   }
 
   rail(t, rows) {

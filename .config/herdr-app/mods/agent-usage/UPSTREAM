@@ -1,6 +1,8 @@
 https://github.com/stefanoginella/herdr-powertools
 commit d901e7a8e7d25c74f06e7f3b6d38f840bee0a571 (2026-12-05) の packages/agent-usage/mods/agent-usage をコピー
 手元の変更: main.js の collectDevcontainers の既定をオフに変更（Docker が起動していないと毎回エラー表示になるため）
-手元の変更: limits.js の widgetRows と glance.js に、制限ファイルの label / other を読んで「All (7d)」「Fable (7d)」の 2 行を出す処理を追加。余裕があるときのフッターは予測の代わりにリセット時刻を表示
+手元の変更: limits.js の widgetRows と glance.js に、制限ファイルの label / other を読んで「All (7d)」「Fable (7d)」の 2 行を出す処理を追加。余裕があるときのフッターは予測の代わりにリセット時刻を表示し、予測（heading for …）は警告時だけ出す（行にカーソルを乗せても出さない）
 キー割り当て（cmd-shift-u）は ~/.config/herdr-app/keys.json に取り込み済み
 Claude の制限値は ~/.claude/statusline/.usage-cache.json から読まれる。このファイルは dotfiles の .claude/statusline.sh が書き出す
+手元の変更: glance.js のウィジェットに見出し「Claude usage」を追加
+手元の変更: glance.js のウィジェットから手動の更新ボタンを削除（自動更新のみ）

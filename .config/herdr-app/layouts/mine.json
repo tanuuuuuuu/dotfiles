@@ -271,7 +271,7 @@
           "id": "usage-side",
           "type": "block",
           "size": {
-            "px": 62
+            "px": 84
           },
           "content": {
             "mod": "agent-usage",
