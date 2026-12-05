@@ -279,16 +279,18 @@ export default class Glance {
     const x = widgetForecast(rows, null);
     const resets = rows.find((r) => r.resets)?.resets;
     const calm = x.level === "ok" && !x.old && Boolean(resets);
-    const color = x.old ? t.dim : x.level === "ok" ? t.muted : levelColor(x.level, t);
+    // 手元の変更: リセット時刻は数字に付く注記なので、パーセントの列に右寄せして見出しと同じ薄さで出す。
+    // 左側には直近の消費ペース（あるときだけ）を置く。警告の文言は色付きのまま。
+    const color = calm || x.old ? t.dim : levelColor(x.level, t);
     const footer = h_flex().id("usage-forecast").gap(6).items_center().text_size(11.5)
       // 手元の変更: 平常時は吹き出しを出さない（バーと同じ数字を繰り返すだけなので）。警告時だけ出す
-      .when(!calm, (d) => d.tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n")))
-      .when(Boolean(x.agent) && !calm, (d) => d.child(agentIcon(x.agent, 12)))
-      .child(div().flex_1().min_w(0).truncate().text_color(color).child(calm ? `resets ${shortWhen(resets, Date.now())}` : x.words));
+      .when(!calm, (d) => d.tooltip(x.agent ? this.tip(x) : rows.map((r) => this.tip(r)).join("\n")));
+    // 作業中のエージェント数は出さない（状態は Spaces 側で分かるので）
     if (x.rate && width >= 250) footer.child(div().flex_none().font_family(mono).text_size(11).text_color(t.muted).child(x.rate));
-    const working = agents().filter((a) => a.status === "working").length;
-    if (working) footer.child(div().size(5).rounded(2.5).flex_none().bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1600 }))
-      .child(div().flex_none().text_color(t.muted).child(String(working)));
+    footer.child(div().flex_1().min_w(0));
+    if (x.agent && !calm) footer.child(agentIcon(x.agent, 12));
+    footer.child(div().flex_none().max_w(220).truncate().text_right().text_size(calm ? 11 : 11.5).text_color(color)
+      .child(calm ? `resets ${shortWhen(resets, Date.now())}` : x.words));
     // 手元の変更: 手動の更新ボタンは出さない（1 分ごとに自動で読み直すので不要）
     return el.child(footer);
   }
