@@ -20,11 +20,14 @@ import Naming from "./naming.js";
 import Confirm from "./confirm.js";
 import { fileIcon, folderIcon } from "./icons.js";
 import * as ops from "./ops.js";
+import * as nvim from "./nvim.js";
 import { formatShortcut } from "./shortcut.js";
 
 const MOD = "file-explorer";
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 const EDITOR = "file-editor";
+// 手元の変更: 中身を調べるまでもなく File Editor で開く種類（open() を参照）
+const IN_EDITOR = /\.(png|jpe?g|gif|webp|bmp|ico|icns|tiff?|hei[cf]|avif|pdf|svg)$/i;
 // The Search panel, which its own command shows.
 const SEARCH = "project-search";
 const CLEAR = "#00000000";
@@ -634,8 +637,19 @@ export default class Files extends View {
   // Shows a file in the tab's editor: a pane of the `file-editor` mod, split in beside the
   // focused pane when the tab has none yet. The editor takes the file from shared state.
   // `aside`: on the editor's other side, which it makes when it has one side only.
+  //
+  // 手元の変更: テキストファイルの通常のクリックは Neovim で開く（nvim.js）。
+  // 次の場合は上流どおり File Editor で開く:
+  // - Alt+クリック（上流では「エディタの反対側に開く」だった操作を、この用途に充てた）
+  // - テキストではないファイル（画像・PDF・圧縮ファイルなど。中身を見て判定する）
+  // - SVG（中身はテキストだが、File Editor のプレビューで見るもの）
+  // - 別マシン上のファイル
   open(path, temporary = false, aside = false) {
-    if (this.root) ops.openPane(EDITOR, focused()?.tab, { path: ops.under(this.root, path), on: this.on ?? null, temporary, ...(aside ? { aside: true } : {}) });
+    if (!this.root) return;
+    const abs = ops.under(this.root, path), tab = focused()?.tab;
+    const editor = () => ops.openPane(EDITOR, tab, { path: abs, on: this.on ?? null, temporary: aside ? false : temporary });
+    if (aside || this.on || IN_EDITOR.test(path)) { editor(); return; }
+    nvim.isText(abs).then((text) => (text ? nvim.open(abs, tab) : editor()), editor);
   }
 
   // The row that stands for the file the tab's editor shows (its `file-editor.shown`): the

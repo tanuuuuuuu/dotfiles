@@ -1,4 +1,5 @@
 https://github.com/stefanoginella/herdr-powertools
-commit d901e7a8e7d25c74f06e7f3b6d38f840bee0a571 (2026-12-05) の packages/file-explorer/mods/file-explorer を無改変でコピー
+commit d901e7a8e7d25c74f06e7f3b6d38f840bee0a571 (2026-12-05) の packages/file-explorer/mods/file-explorer をコピー
+手元の変更: クリックでファイルを素の Neovim（nvim --clean）で開く（nvim.js を追加、main.js の open() を変更）。Alt+クリック・テキスト以外のファイル（中身で判定）・SVG・別マシンのファイルは File Editor のまま
 同梱しなかったもの: packages/file-explorer/keys.json（cmd-z を全体に割り当てる取り消しキー。ターミナルに cmd-z が届かなくなるため）
 アイコンは Material Icon Theme（MIT、icons/LICENSE）
