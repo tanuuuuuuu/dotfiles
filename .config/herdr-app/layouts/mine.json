@@ -227,6 +227,16 @@
           "window_drag": true
         },
         {
+          "id": "clock",
+          "type": "block",
+          "size": {
+            "px": 56
+          },
+          "content": {
+            "mod": "clock"
+          }
+        },
+        {
           "id": "usage-side",
           "type": "block",
           "size": {
