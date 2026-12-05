@@ -247,7 +247,6 @@
             {
               "id": "agents",
               "type": "block",
-              "hidden": true,
               "content": {
                 "mod": "space-folders",
                 "props": {
@@ -257,7 +256,8 @@
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "hidden": true
             }
           ],
           "divider": {
@@ -343,7 +343,7 @@
                         "color": "accent"
                       },
                       "focus_lone": false,
-                      "veil": 0.6,
+                      "veil": 0.6000000238418579,
                       "gap": 1,
                       "lone": true
                     }
@@ -362,7 +362,7 @@
                           "id": "files",
                           "type": "block",
                           "content": {
-                            "mod": "files",
+                            "mod": "file-explorer",
                             "props": {
                               "bare": true
                             }
@@ -375,6 +375,19 @@
                             "mod": "changes",
                             "props": {
                               "bare": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "search",
+                          "type": "block",
+                          "content": {
+                            "mod": "project-search",
+                            "props": {
+                              "back": {
+                                "stack": "panel-body",
+                                "child": "files"
+                              }
                             }
                           }
                         }
@@ -427,20 +440,38 @@
           "size": {
             "px": 8
           }
+        },
+        {
+          "id": "search-keys",
+          "type": "block",
+          "content": {
+            "mod": "project-search",
+            "props": {
+              "keys": true,
+              "show": {
+                "stack": "panel-body",
+                "child": "search",
+                "panel": "panel"
+              }
+            }
+          },
+          "size": {
+            "px": 0
+          }
         }
       ],
       "resizable": false
     }
   ],
   "background": "chrome",
-  "terminal_padding": [
-    16,
-    8
-  ],
   "theme": {
     "light": "paper",
     "dark": "github-dark"
   },
+  "terminal_padding": [
+    16,
+    8
+  ],
   "titlebar": "none",
   "traffic_lights": [
     12,

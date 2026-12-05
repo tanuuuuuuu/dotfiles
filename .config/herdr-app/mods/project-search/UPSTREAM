@@ -1,0 +1,3 @@
+https://github.com/stefanoginella/herdr-powertools
+commit d901e7a8e7d25c74f06e7f3b6d38f840bee0a571 (2026-12-05) の packages/project-search/mods/project-search を無改変でコピー
+キー割り当て（packages/project-search/keys.json）は ~/.config/herdr-app/keys.json に取り込み済み
