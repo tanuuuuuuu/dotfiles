@@ -1,5 +1,5 @@
 // サイドバーに置くデジタル時計と集中タイマー。
-// 上に区切り線と見出し「Time」（下の Claude usage と同じ体裁）。
+// 上に見出し「Time」（下の Claude usage と同じ体裁）。上の区切り線はレイアウト（layouts/mine.json）が引く。
 // 左: 大きな時刻（時:分）と、その下に小さく日付と曜日。
 //     アプリを全画面で使うと macOS のメニューバーの時計が隠れるので、その代わり。
 // 右: 押したときだけ動く 25 分の集中タイマー。ドーナツ型の輪が残り時間を表し、輪そのものが開始・一時停止のボタン。
@@ -264,8 +264,9 @@ export default class Clock extends View {
         .child(div().font_family(MONO()).text_size(11).font_semibold().text_color(t.muted).child(`${h}:${m}`));
     }
     const date = `${now.getMonth() + 1}月${now.getDate()}日 ${WEEKDAYS[now.getDay()]}曜日`;
-    // 上の Spaces の一覧とは線で区切り、見出しは下の Claude usage と同じ体裁にそろえる
-    return v_flex().size_full().px(16).justify_center().border_t(1).border_color(t.border)
+    // 上の Spaces の一覧との区切り線はレイアウト（layouts/mine.json）が引くので、ここでは見出しだけ描く。
+    // 見出しは下の Claude usage と同じ体裁にそろえる
+    return v_flex().size_full().px(16).justify_center()
       .child(div().h(18).flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Time"))
       .child(h_flex().flex_none().items_center().justify_between()
         .child(v_flex().flex_none().justify_center().gap(1)

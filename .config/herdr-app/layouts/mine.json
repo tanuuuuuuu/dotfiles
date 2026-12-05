@@ -227,67 +227,81 @@
           "window_drag": true
         },
         {
-          "id": "sidebar-lists",
+          "id": "sidebar-sections",
           "type": "column",
           "children": [
             {
-              "id": "spaces",
-              "type": "block",
-              "content": {
-                "mod": "space-folders",
-                "props": {
-                  "part": "spaces"
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "content": {
+                    "mod": "space-folders",
+                    "props": {
+                      "part": "spaces"
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "content": {
+                    "mod": "space-folders",
+                    "props": {
+                      "part": "agents"
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "hidden": true
                 }
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 90
+              ],
+              "divider": {
+                "width": 1,
+                "color": "border",
+                "hover": "accent",
+                "active": "accent"
+              }
             },
             {
-              "id": "agents",
+              "id": "clock",
               "type": "block",
               "content": {
-                "mod": "space-folders",
+                "mod": "clock"
+              },
+              "size": {
+                "px": 87
+              }
+            },
+            {
+              "id": "usage-side",
+              "type": "block",
+              "content": {
+                "mod": "agent-usage",
                 "props": {
-                  "part": "agents"
+                  "role": "side"
                 }
               },
               "size": {
-                "weight": 1
-              },
-              "min": 90,
-              "hidden": true
+                "px": 93
+              }
             }
           ],
           "divider": {
             "width": 1,
-            "color": "border",
-            "hover": "accent",
-            "active": "accent"
-          }
-        },
-        {
-          "id": "clock",
-          "type": "block",
-          "content": {
-            "mod": "clock"
+            "color": "border"
           },
+          "resizable": false,
           "size": {
-            "px": 88
-          }
-        },
-        {
-          "id": "usage-side",
-          "type": "block",
-          "content": {
-            "mod": "agent-usage",
-            "props": {
-              "role": "side"
-            }
-          },
-          "size": {
-            "px": 94
+            "weight": 1
           }
         },
         {
