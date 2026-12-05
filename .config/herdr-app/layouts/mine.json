@@ -306,15 +306,32 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "content": {
-            "mod": "sheet-tabs"
-          },
+          "id": "tabs-row",
+          "type": "row",
           "size": {
             "px": 46
           },
-          "window_drag": true
+          "resizable": false,
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "content": {
+                "mod": "sheet-tabs"
+              },
+              "window_drag": true
+            },
+            {
+              "id": "github-button",
+              "type": "block",
+              "size": {
+                "px": 88
+              },
+              "content": {
+                "mod": "github-button"
+              }
+            }
+          ]
         },
         {
           "id": "work-body",
