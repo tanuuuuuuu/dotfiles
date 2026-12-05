@@ -18,7 +18,8 @@ export default class GithubButton extends View {
           .hover((s) => s.bg(t.hover)).cursor_pointer()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => run("mod.open", { name: "issues" }))
-          .child(svg("mods/new-worktree/icons/github.svg").size(14))
+          // アイコンは mods/new-worktree/icons のコピー（そちらの mod のファイルに依存しないため）
+          .child(svg("mods/github-button/github.svg").size(14))
           .child("GitHub")));
   }
 }

@@ -37,7 +37,7 @@ token.json
 .config/herdr-app/mods/*
 # space-folders: jankeesvw/herdr-space-folders を中身を確認したうえでコピーしたもの（出どころは UPSTREAM）
 !.config/herdr-app/mods/space-folders/
-# file-explorer / file-editor: stefanoginella/herdr-powertools から中身を確認したうえでコピーしたもの（出どころは各 UPSTREAM）
+# file-explorer / file-editor / git-diff / project-search / agent-usage: stefanoginella/herdr-powertools から中身を確認したうえでコピーしたもの（出どころは各 UPSTREAM）
 !.config/herdr-app/mods/file-explorer/
 !.config/herdr-app/mods/file-editor/
 !.config/herdr-app/mods/git-diff/
@@ -48,7 +48,7 @@ token.json
 !.config/herdr-app/mods/new-worktree/
 # github-button: 自作。タブバーの右隣に GitHub ダイアログを開くボタンを置く
 !.config/herdr-app/mods/github-button/
-# clock: 自作。サイドバーのデジタル時計
+# clock: 自作。サイドバーのデジタル時計と集中タイマー
 !.config/herdr-app/mods/clock/
 # browser-link: 自作。決めたサイトのリンクをアプリ内のブラウザ（terminal-browser）で開く
 !.config/herdr-app/mods/browser-link/

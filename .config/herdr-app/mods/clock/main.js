@@ -11,7 +11,7 @@
 //     設定モードは、タイマーの外側を押す・数字をもう一度押す・輪を押して開始する・5 秒何も押さない、のどれでも抜ける。
 import { View, div, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, settings, layout, checking, notify, playSound } from "herdr";
+import { theme, settings, layout, checking, notify, playSound, window as appWindow } from "herdr";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 const two = (n) => String(n).padStart(2, "0");
@@ -121,7 +121,8 @@ export default class Clock extends View {
         this.editing = false;
         redraw = true;
       }
-      if (redraw) cx.notify();
+      // 窓が見えていない間は描き直さない（時間の判定は上で済んでいる）。見えるようになれば render が読んで描き直す
+      if (redraw && appWindow()?.visible !== false) cx.notify();
     });
   }
 
@@ -188,19 +189,20 @@ export default class Clock extends View {
     else this.save({ state: "running", endAt: now + total, total });
   }
 
-  // 設定モードの − / ＋
-  button(t, id, shape, label, action) {
-    return div().id(id).w(22).h(ROW_H).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).accessibility_label(label) // ツールチップは出さない（読み上げ用の名前だけ持たせる）
-      .on_click((_e, cx) => { action(); cx.notify(); })
+  // 設定モードの − / ＋（direction: -1 で減らす、1 で増やす）
+  stepButton(t, shape, direction) {
+    return div().id(`focus-${shape}`).w(22).h(ROW_H).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .accessibility_label(`${STEP_MIN} 分${direction > 0 ? "増やす" : "減らす"}`) // ツールチップは出さない（読み上げ用の名前だけ持たせる）
+      .on_click((_e, cx) => { this.step(direction); cx.notify(); })
       .child(div().relative().size(ICON).child(paint(SHAPES[shape](), t.accent)));
   }
 
   focusTimer(t) {
+    // 設定モードの間は必ず待機の状態: 入るときに toggleEditing が待機に戻し、輪を押すと先に設定モードを抜けるため
     const s = this.timer, left = this.left(Date.now());
-    const running = s.state === "running", editing = this.editing && !running;
-    const stopped = !editing && (s.state === "paused" || s.state === "done"); // 止まっている間はリセットできる
-    const done = !editing && s.state === "done";
+    const running = s.state === "running", editing = this.editing;
+    const done = s.state === "done", stopped = done || s.state === "paused"; // 止まっている間はリセットできる
     const total = s.total ?? this.lengthMs();
     const secs = Math.ceil(left / 1000);
     // 終了の色は緑。テーマの done は青で、動作中（accent）と見分けがつかないため
@@ -214,7 +216,7 @@ export default class Clock extends View {
     const shapeColor = running ? t.accent : done ? finished : s.state === "paused" ? t.foreground : t.muted;
     const ring = div().id("focus-ring").relative().size(RING).flex_none().rounded(RING / 2).cursor_pointer()
       .hover((st) => st.bg(t.hover))
-      .accessibility_label(running ? "一時停止" : s.state === "paused" && !editing ? "再開" : "集中タイマーを開始")
+      .accessibility_label(running ? "一時停止" : s.state === "paused" ? "再開" : "集中タイマーを開始")
       .on_click((_e, cx) => { this.editing = false; this.toggle(); cx.notify(); })
       .child(paint(ringPath(1), t.border))
       .when(Boolean(arc), (el) => el.child(paint(arc, color)))
@@ -233,18 +235,18 @@ export default class Clock extends View {
     //   設定モード: − / ＋（5 分刻み）
     //   止まっている間: 「リセット」（押すと最初の状態に戻る）
     //   それ以外: 状態の文字
-    const link = (id, label, name, action) => div().id(id).px(3).text_size(10.5).text_color(t.dim).underline().cursor_pointer()
-      .hover((st) => st.text_color(t.foreground)).accessibility_label(name)
-      .on_click((_e, cx) => { action(); cx.notify(); })
-      .child(label);
+    const word = div().id("focus-word").px(3).text_size(10.5);
     const row = h_flex().h(ROW_H).flex_none().items_center().justify_end();
     const bottom = editing
       ? row.gap(2)
-        .child(this.button(t, "focus-minus", "minus", `${STEP_MIN} 分減らす`, () => this.step(-1)))
-        .child(this.button(t, "focus-plus", "plus", `${STEP_MIN} 分増やす`, () => this.step(1)))
-      : stopped
-        ? row.child(link("focus-word", "リセット", "タイマーをリセット", () => this.reset()))
-        : row.child(div().id("focus-word").px(3).text_size(10.5).text_color(running ? t.accent : t.dim).child(running ? "残り" : "待機"));
+        .child(this.stepButton(t, "minus", -1))
+        .child(this.stepButton(t, "plus", 1))
+      : row.child(stopped
+        ? word.text_color(t.dim).underline().cursor_pointer().hover((st) => st.text_color(t.foreground))
+          .accessibility_label("タイマーをリセット")
+          .on_click((_e, cx) => { this.reset(); cx.notify(); })
+          .child("リセット")
+        : word.text_color(running ? t.accent : t.dim).child(running ? "残り" : "待機"));
 
     // 設定モードは、タイマーの外側のどこかを押しても抜ける（数字をもう一度押す・輪を押して開始する、でも抜ける）
     return h_flex().id("focus-timer").flex_none().gap(6).items_center()
@@ -255,6 +257,7 @@ export default class Clock extends View {
 
   render() {
     const t = theme(), now = new Date();
+    appWindow()?.visible; // 読んでおくと、窓が見えるようになったときに描き直される
     const h = two(now.getHours()), m = two(now.getMinutes());
     if (sidebarWidth() < 160) {
       return v_flex().size_full().items_center().justify_center()

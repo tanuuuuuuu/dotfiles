@@ -28,11 +28,22 @@ export function editKeys(path) {
 // テキストファイルかどうかを、ファイルの中身から判定する（file コマンド）。
 // 文字コードが分かるものと空のファイルはテキスト。画像・圧縮ファイル・実行ファイルなどはテキストではない。
 // 判定できなかったとき（コマンドの失敗など）はテキスト扱いにして Neovim に任せる。
-export async function isText(path) {
+async function isText(path) {
   const r = await exec("file", ["-b", "--mime", "--", path], { timeout: 3000 }).catch(() => null);
   if (!r || r.code !== 0) return true;
   const first = r.stdout.split("\n")[0].trim();
   return first.startsWith("inode/x-empty") || /charset=(?!binary)/.test(first);
+}
+
+// SVG は中身がテキストなので isText では見分けられないが、File Editor のプレビューで絵として見るものなので、Neovim では開かない。
+// 画像（png など）や PDF は、中身を見る isText が「テキストではない」と判定するので、拡張子の一覧は要らない。
+const SVG = /\.svg$/i;
+
+// 通常のクリックでこのファイルを Neovim で開くかどうか（Promise で true / false を返す）。
+// Neovim で開くのは「SVG ではないテキストファイル」だけ。それ以外（画像・PDF・圧縮ファイルなど）は、
+// 上流どおり File Editor で開く。Alt+クリックと別マシン上のファイルを File Editor に回す判断は、呼び出し側の main.js にある。
+export async function wants(path) {
+  return !SVG.test(path) && (await isText(path));
 }
 
 export async function open(path, tab) {

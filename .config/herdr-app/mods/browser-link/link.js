@@ -19,9 +19,10 @@ const browser = (args) => exec("/usr/bin/env", ["-u", "TERM_PROGRAM", BROWSER, .
 async function browserIn(tab, browsers) {
   if (!browsers.length) return null;
   const pids = new Map(); // プロセス番号 → ターミナルの番地
+  const all = terminals();
   for (const p of panes()) {
     if (p.tab !== tab || !p.terminal) continue;
-    const t = terminals().find((x) => x.address === p.terminal);
+    const t = all.find((x) => x.address === p.terminal);
     const pid = t?.foreground?.pid ?? t?.pid;
     if (pid) pids.set(String(pid), p.terminal);
   }
