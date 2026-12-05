@@ -1,4 +1,5 @@
 // サイドバーに置くデジタル時計と集中タイマー。
+// 上に区切り線と見出し「Time」（下の Claude usage と同じ体裁）。
 // 左: 大きな時刻（時:分）と、その下に小さく日付と曜日。
 //     アプリを全画面で使うと macOS のメニューバーの時計が隠れるので、その代わり。
 // 右: 押したときだけ動く 25 分の集中タイマー。ドーナツ型の輪が残り時間を表す。
@@ -13,8 +14,8 @@ const two = (n) => String(n).padStart(2, "0");
 // 使用量ウィジェットの数字と同じ等幅フォント
 const MONO = () => settings()?.font_family ?? "JetBrains Mono";
 
-// 数字 1 桁ぶんの枠（22pt の等幅数字が入る大きさ）と、切り替わりにかける時間
-const DIGIT_W = 14, DIGIT_H = 26, ROLL_MS = 450;
+// 時刻の文字の大きさ、数字 1 桁ぶんの枠（その等幅数字が入る大きさ）、切り替わりにかける時間
+const TIME_PT = 28, DIGIT_W = 18, DIGIT_H = 34, ROLL_MS = 450;
 
 // 1 桁の数字。0〜9 を縦に並べた帯を枠の中に置き、見せたい数字の位置まで帯をずらす。
 // ずらす量（top）が変わると、アプリ側が自動で滑らかに動かす（transition）。
@@ -191,14 +192,17 @@ export default class Clock extends View {
         .child(div().font_family(MONO()).text_size(11).font_semibold().text_color(t.muted).child(`${h}:${m}`));
     }
     const date = `${now.getMonth() + 1}月${now.getDate()}日 ${WEEKDAYS[now.getDay()]}曜日`;
-    return h_flex().size_full().px(16).items_center().justify_between()
-      .child(v_flex().flex_none().justify_center().gap(1)
-        .child(h_flex().h(DIGIT_H).flex_none().items_center()
-          .font_family(MONO()).text_size(22).line_height(`${DIGIT_H}px`).font_semibold().text_color(t.foreground)
-          .child(digit("clock-h1", Number(h[0]))).child(digit("clock-h2", Number(h[1])))
-          .child(div().w(DIGIT_W).h(DIGIT_H).flex_none().flex().items_center().justify_center().child(":"))
-          .child(digit("clock-m1", Number(m[0]))).child(digit("clock-m2", Number(m[1]))))
-        .child(div().text_size(11.5).text_color(t.dim).child(date)))
-      .child(this.focusTimer(t));
+    // 上の Spaces の一覧とは線で区切り、見出しは下の Claude usage と同じ体裁にそろえる
+    return v_flex().size_full().px(16).justify_center().border_t(1).border_color(t.border)
+      .child(div().h(18).flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Time"))
+      .child(h_flex().flex_none().items_center().justify_between()
+        .child(v_flex().flex_none().justify_center().gap(1)
+          .child(h_flex().h(DIGIT_H).flex_none().items_center()
+            .font_family(MONO()).text_size(TIME_PT).line_height(`${DIGIT_H}px`).font_semibold().text_color(t.foreground)
+            .child(digit("clock-h1", Number(h[0]))).child(digit("clock-h2", Number(h[1])))
+            .child(div().w(DIGIT_W).h(DIGIT_H).flex_none().flex().items_center().justify_center().child(":"))
+            .child(digit("clock-m1", Number(m[0]))).child(digit("clock-m2", Number(m[1]))))
+          .child(div().text_size(11.5).text_color(t.dim).child(date)))
+        .child(this.focusTimer(t)));
   }
 }
