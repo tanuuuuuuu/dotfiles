@@ -19,6 +19,16 @@ token.json
 .claude/skills/synced/
 .claude/skills/.trash/
 
+# Herdr アプリ: ~/.config/herdr-app をフォルダごとリンクしている。
+# 中身の大半はアプリが書く同梱ファイルと状態なので、自分の設定だけを追跡する。
+# 追跡対象を増やすときは ! の行を足す
+.config/herdr-app/*
+!.config/herdr-app/settings.json
+!.config/herdr-app/keys.json
+!.config/herdr-app/layouts/
+.config/herdr-app/layouts/*
+!.config/herdr-app/layouts/mine.json
+
 # OS生成ファイル
 .DS_Store
 Thumbs.db

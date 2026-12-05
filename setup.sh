@@ -117,6 +117,14 @@ ln -sf "$DOTFILES_DIR/.config/herdr/config.toml" ~/.config/herdr/config.toml
 mkdir -p ~/.config/herdr/plugins/config/ppggff.input-method-keeper
 ln -sf "$DOTFILES_DIR/.config/herdr/plugins/config/ppggff.input-method-keeper/config.json" ~/.config/herdr/plugins/config/ppggff.input-method-keeper/config.json
 
+# Herdr アプリはホームをディレクトリ全体でシンボリックリンク
+# （アプリ自身が settings.json などを書き換えるので、ファイル単位ではなくフォルダ単位でリンクする）
+# 追跡するのは .gitignore で許可した自分の設定だけ。同梱ファイルと状態はアプリが起動時に作る
+if [ -d ~/.config/herdr-app ] && [ ! -L ~/.config/herdr-app ]; then
+    rm -rf ~/.config/herdr-app
+fi
+ln -sfn "$DOTFILES_DIR/.config/herdr-app" ~/.config/herdr-app
+
 # raycast script-commandsはディレクトリ全体をシンボリックリンク
 if [ -d ~/.config/raycast/script-commands ] && [ ! -L ~/.config/raycast/script-commands ]; then
     rm -rf ~/.config/raycast/script-commands

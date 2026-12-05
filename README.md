@@ -21,6 +21,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 | 開発ツール     | Neovim（AstroNvim ベース） | エディタ                              |
 |                | Claude Code                | コーディングエージェント              |
 |                | herdr                      | AIエージェント用ターミナルマルチプレクサ |
+|                | Herdr アプリ               | herdr のデスクトップアプリ版          |
 |                | lazygit                    | git 操作 TUI                          |
 |                | git-delta                  | git diff の色付け（pager）            |
 |                | yazi                       | ファイルマネージャ TUI                |
@@ -40,6 +41,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 │   ├── ghostty/           # ターミナル設定
 │   ├── git/               # Git グローバル ignore
 │   ├── herdr/             # herdr 設定（キーバインド・プラグイン設定）
+│   ├── herdr-app/         # Herdr アプリ設定（フォルダごとリンク。追跡は自分の設定のみ）
 │   ├── karabiner/         # Karabiner-Elements 設定
 │   ├── nvim/              # Neovim 設定
 │   ├── mise/              # ランタイム管理設定
