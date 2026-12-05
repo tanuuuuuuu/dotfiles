@@ -42,6 +42,7 @@ cask "font-noto-sans-cjk-jp"
 cask "ghostty"
 cask "google-chrome"
 cask "grok-bot"
+cask "herdr-app"    # Herdr 公式デスクトップアプリ（herdr-core 基盤、TUI とは別サーバー）
 cask "homerow"
 cask "logi-options+"
 cask "nani"
