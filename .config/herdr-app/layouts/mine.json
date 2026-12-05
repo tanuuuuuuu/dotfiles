@@ -383,7 +383,7 @@
                         "color": "accent"
                       },
                       "focus_lone": false,
-                      "veil": 0.6000000238418579,
+                      "veil": 0,
                       "gap": 1,
                       "lone": true
                     }
