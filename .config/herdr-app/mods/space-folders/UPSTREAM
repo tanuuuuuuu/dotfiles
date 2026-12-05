@@ -1,0 +1,3 @@
+https://github.com/jankeesvw/herdr-space-folders
+commit bd66376866c4475f5d46759974dc5fbf25e35189 (2026-12-04) の mods/space-folders をコピー
+手元の変更: spaces.js の TABS_FROM を 2 → 1（エージェントが 1 つでもスペースの下に行で表示）

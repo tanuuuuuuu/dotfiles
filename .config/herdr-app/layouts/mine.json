@@ -234,7 +234,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "sheet-side",
+                "mod": "space-folders",
                 "props": {
                   "part": "spaces"
                 }
@@ -247,8 +247,9 @@
             {
               "id": "agents",
               "type": "block",
+              "hidden": true,
               "content": {
-                "mod": "sheet-side",
+                "mod": "space-folders",
                 "props": {
                   "part": "agents"
                 }
@@ -433,7 +434,7 @@
   ],
   "background": "chrome",
   "terminal_padding": [
-    12,
+    6,
     18
   ],
   "titlebar": "none",
