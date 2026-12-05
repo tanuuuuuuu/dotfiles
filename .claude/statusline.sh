@@ -49,11 +49,15 @@ format_reset_hm() {
     TZ=Asia/Tokyo date -j -f "%s" "$epoch" "+%-H:%M" 2>/dev/null || echo ""
 }
 
-# epoch → JST のリセット時刻文字列 (7d用: m/d)
-format_reset_md() {
+# epoch → JST のリセット時刻文字列 (7d用: 24 時間以内なら H:MM、それより先は m/d)
+format_reset_7d() {
     local epoch=$1
     if [ -z "$epoch" ] || [ "$epoch" = "0" ] || [ "$epoch" = "null" ]; then echo ""; return; fi
-    TZ=Asia/Tokyo date -j -f "%s" "$epoch" "+%-m/%-d" 2>/dev/null || echo ""
+    if [ $((epoch - $(date +%s))) -lt 86400 ]; then
+        format_reset_hm "$epoch"
+    else
+        TZ=Asia/Tokyo date -j -f "%s" "$epoch" "+%-m/%-d" 2>/dev/null || echo ""
+    fi
 }
 
 # --- 1行目: ディレクトリ (ブランチ) ---
@@ -103,13 +107,69 @@ if [ -n "$FIVE_H" ]; then
     [ -n "$FIVE_RESET" ] && FIVE_RESET_PART=" ${DIM}↻${FIVE_RESET}${RESET}"
     LIMIT_PARTS="${LIMIT_PARTS} ${DIM}|${RESET} 5h ${FIVE_BAR} ${FIVE_COLOR}${FIVE_H}%${RESET}${FIVE_RESET_PART}"
 fi
-if [ -n "$SEVEN_D" ]; then
-    SEVEN_COLOR=$(color_for_pct "$SEVEN_D")
-    SEVEN_BAR=$(make_bar "$SEVEN_D" "$SEVEN_COLOR")
-    SEVEN_RESET=$(format_reset_md "$SEVEN_D_RESETS")
-    SEVEN_RESET_PART=""
-    [ -n "$SEVEN_RESET" ] && SEVEN_RESET_PART=" ${DIM}↻${SEVEN_RESET}${RESET}"
-    LIMIT_PARTS="${LIMIT_PARTS} ${DIM}|${RESET} 7d ${SEVEN_BAR} ${SEVEN_COLOR}${SEVEN_D}%${RESET}${SEVEN_RESET_PART}"
+# --- モデル別の週次制限（Fable など）---
+# statusLine の入力には全体の 7d しか来ない。モデル別の枠は claude CLI への内部問い合わせ
+# (get_usage) でしか取れないので、結果を 5 分おきにバックグラウンドで取得してキャッシュから表示する。
+# 内部インターフェースのため Claude Code の更新で取れなくなることがある（その場合は表示が消えるだけ）。
+USAGE_DIR="$HOME/.cache/claude-statusline"
+USAGE_CACHE="$USAGE_DIR/usage.json"
+USAGE_STAMP="$USAGE_DIR/last-attempt"
+
+file_mtime() { stat -f %m "$1" 2>/dev/null || echo 0; }
+
+# プロンプトは送らないのでモデルの使用量は消費しない。応答が来たら終了させる（最長 15 秒）
+refresh_model_usage() {
+    local req="$USAGE_DIR/request.json" out="$USAGE_DIR/response.jsonl" pid
+    printf '%s\n' '{"type":"control_request","request_id":"statusline","request":{"subtype":"get_usage","skip_behaviors":true}}' > "$req"
+    : > "$out"
+    claude -p --safe-mode --no-session-persistence \
+        --input-format stream-json --output-format stream-json --verbose \
+        < "$req" > "$out" 2>/dev/null &
+    pid=$!
+    for _ in $(seq 1 75); do
+        grep -q '"control_response"' "$out" 2>/dev/null && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.2
+    done
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    grep -m1 '"control_response"' "$out" 2>/dev/null \
+        | jq -c '.response.response.rate_limits // empty' > "$USAGE_CACHE.new" 2>/dev/null
+    [ -s "$USAGE_CACHE.new" ] && mv "$USAGE_CACHE.new" "$USAGE_CACHE"
+}
+
+NOW=$(date +%s)
+if [ $((NOW - $(file_mtime "$USAGE_STAMP"))) -ge 300 ]; then
+    mkdir -p "$USAGE_DIR" && touch "$USAGE_STAMP"
+    ( refresh_model_usage < /dev/null > /dev/null 2>&1 & )
+fi
+
+# 1 時間以上更新できていないキャッシュは古い数字を見せないよう出さない
+MODEL_PARTS=""
+if [ -f "$USAGE_CACHE" ] && [ $((NOW - $(file_mtime "$USAGE_CACHE"))) -lt 3600 ]; then
+    while IFS=$'\t' read -r M_NAME M_PCT; do
+        [ -z "$M_NAME" ] && continue
+        M_COLOR=$(color_for_pct "$M_PCT")
+        M_BAR=$(make_bar "$M_PCT" "$M_COLOR")
+        MODEL_PARTS="${MODEL_PARTS} ${M_NAME} ${M_BAR} ${M_COLOR}${M_PCT}%${RESET}"
+    done < <(jq -r '.limits[]? | select(.kind == "weekly_scoped" and .scope.model.display_name != null)
+                    | [.scope.model.display_name, (.percent | floor)] | @tsv' "$USAGE_CACHE" 2>/dev/null)
+fi
+
+# 7d は全体とモデル別を 1 グループにまとめ、リセット時刻は最後に 1 回だけ出す
+# モデル別（今効いている枠）を先、全体を後に置く
+# 例: 7d Fable ███░ 37% All █░ 19% ↻3:00（モデル別が無いときは 7d █░ 19% ↻3:00）
+if [ -n "$SEVEN_D" ] || [ -n "$MODEL_PARTS" ]; then
+    SEVEN_PART=" ${DIM}|${RESET} 7d${MODEL_PARTS}"
+    if [ -n "$SEVEN_D" ]; then
+        SEVEN_COLOR=$(color_for_pct "$SEVEN_D")
+        SEVEN_BAR=$(make_bar "$SEVEN_D" "$SEVEN_COLOR")
+        [ -n "$MODEL_PARTS" ] && SEVEN_PART="${SEVEN_PART} All"
+        SEVEN_PART="${SEVEN_PART} ${SEVEN_BAR} ${SEVEN_COLOR}${SEVEN_D}%${RESET}"
+    fi
+    SEVEN_RESET=$(format_reset_7d "$SEVEN_D_RESETS")
+    [ -n "$SEVEN_RESET" ] && SEVEN_PART="${SEVEN_PART} ${DIM}↻${SEVEN_RESET}${RESET}"
+    LIMIT_PARTS="${LIMIT_PARTS}${SEVEN_PART}"
 fi
 
 echo -e "${CTX_PART}${LIMIT_PARTS}"
