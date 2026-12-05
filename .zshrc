@@ -41,22 +41,54 @@ eval "$(direnv hook zsh)"
 eval "$(zoxide init zsh)"
 
 # ==================================================
-# herdr（サイドバー Spaces 行にホームからの相対パスを表示）
-# プロンプト表示ごとに現在のリポジトリルート（git 外なら cwd）を
-# カスタムトークン $path として workspace に報告する。
-# 表示側は ~/.config/herdr/config.toml の [ui.sidebar.spaces] rows を参照
+# herdr（サイドバー Spaces 行に組織アイコンとホームからの相対パスを表示）
+# プロンプト表示ごとに、カスタムトークン $path を workspace に報告する。中身は
+#   「リポジトリの owner に対応する絵文字」+「現在のリポジトリルート（git 外なら cwd）」
+# 例: 🏠 ~/dotfiles。対応表に無い owner・remote なしは絵文字なしでパスだけになる。
+# 絵文字を別トークンに分けないのは、herdr がトークン間に区切りの「·」を必ず挟み、
+# それを消す設定が無いため（0.9.5 時点）。
+# Agents 行にも同じ絵文字を出すため、ペイン単位のトークン $repo も併せて報告する。
+# 表示側は ~/.config/herdr/config.toml の [ui.sidebar.spaces] / [ui.sidebar.agents] の rows を参照
+#
+# 絵文字の対応表は ~/.config/herdr/org-icons に置く。所属組織・案件名が入るので、
+# 公開リポジトリである dotfiles では管理しない（ファイルが無ければ絵文字なしで動く）。
+# 書式は1行に「owner/リポジトリ名のパターン 絵文字」。小文字で書き、上の行が優先される。
+#   my-account/client-repo 👟   ← リポジトリ単位の例外は owner 全体の行より上に書く
+#   my-account/* 🏠
+#   my-org/* 🏢
 # ==================================================
 if [[ "$HERDR_ENV" == "1" && -n "$HERDR_WORKSPACE_ID" ]]; then
   autoload -Uz add-zsh-hook
   _herdr_last_path=""
+  # 対応表はシェル起動時に1回だけ読む（空行と # で始まる行は読み飛ばす）
+  _herdr_org_icons=()
+  [[ -r ~/.config/herdr/org-icons ]] &&
+    _herdr_org_icons=(${(f)"$(grep -Ev '^[[:space:]]*(#|$)' ~/.config/herdr/org-icons)"})
   _herdr_report_path() {
-    local root
+    local root url owner slug line pattern org
     root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
     root="${root/#$HOME/~}"
     [[ "$root" == "$_herdr_last_path" ]] && return
     _herdr_last_path="$root"
+
+    # origin の URL から「owner/リポジトリ名」を小文字で取り出す。owner は URL の
+    # 「最後から2番目の要素」で、https（.../owner/repo.git）と ssh（git@host:owner/repo.git）の両方に対応する
+    url="$(git remote get-url origin 2>/dev/null)"
+    owner="${${url%/*}##*[:/]}"
+    slug="${owner:l}/${${${url:t}%.git}:l}"
+    # 対応表を上から順に照合し、最初に一致した行の絵文字を使う
+    for line in "${_herdr_org_icons[@]}"; do
+      pattern="${line%% *}"
+      if [[ "$slug" == ${~pattern} ]]; then org="${line##* }"; break; fi
+    done
+
     herdr workspace report-metadata "$HERDR_WORKSPACE_ID" \
-      --source zsh-path-hook --token path="$root" >/dev/null 2>&1 &!
+      --source zsh-path-hook --token path="${org:+$org }$root" >/dev/null 2>&1 &!
+
+    # Agents 行用。workspace のトークンは Agents 行から参照できないため、同じ絵文字を
+    # ペイン単位のトークン $repo（絵文字 + リポジトリのフォルダ名。例: 🏠 dotfiles）でも報告する
+    [[ -n "$HERDR_PANE_ID" ]] && herdr pane report-metadata "$HERDR_PANE_ID" \
+      --source zsh-path-hook --token repo="${org:+$org }${root:t}" >/dev/null 2>&1 &!
   }
   add-zsh-hook precmd _herdr_report_path
 fi
