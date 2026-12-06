@@ -1,7 +1,7 @@
 // 図の配置（どのタスクをどこに置くか）と、矢印の線の形。
 import { PathBuilder } from "gpui-kit";
 
-export const CARD_W = 232, CARD_H = 86;
+export const CARD_W = 232, CARD_H = 96;
 const GAP_X = 72, GAP_Y = 16, PAD = 28;
 
 // タスクの置き場所を決める。列 = layer（依存をたどった深さ。delegate-dag が計算済み）。

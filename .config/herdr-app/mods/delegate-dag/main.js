@@ -7,6 +7,7 @@
 // を突き合わせて JSON にしたもの（delegate-dag status）を、開いている間 2 秒ごとに読んで描くだけ。
 // 開いたときにフォーカスしていたターミナルの計画を出す。無ければ、いちばん新しい計画を出す。
 // どのカードにも、そのタスクをやるモデルの札を出す（動く前は予定、動いた後は実際のモデル）。
+// 進捗率は、担当が delegate-dag progress で知らせた「終えた手順の数/全体の数」を棒で出す。
 // いちばん左には、計画を立てたメインセッションのカードが自動で付く（delegate-dag が足す）。
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -15,8 +16,9 @@ import { place, edgePath, arrowHead, CARD_W, CARD_H } from "./graph.js";
 
 const TOOL = () => `${home()}/dotfiles/bin/delegate-dag`;
 const POLL_MS = 2000;
-const STALE_S = 180; // 実行中なのに記録がこの秒数動かなければ、止まっているかもしれないと知らせる
+const STALE_S = 180; // 実行中なのに記録がこの秒数動かなければ、「動きなし」と色を変えて知らせる
 const MONO = () => settings()?.font_family ?? "JetBrains Mono";
+const CARD_PX = 12; // カードの左右の余白
 
 const LABEL = { done: "完了", running: "実行中", ready: "着手できる", waiting: "依存の完了待ち" };
 
@@ -81,29 +83,46 @@ export default class DelegateDag extends View {
     return slot.child(div().w(9).h(9).rounded(5).border(1.5).border_color(c));
   }
 
+  // カード 1 枚。行の数と高さはどの状態でも同じにして、状態が変わっても中身が動かないようにする。
+  //   1 行目: 状態の印、id、右に状態とかかった時間
+  //   2 行目: 題名
+  //   3 行目: モデルの札、その右に「いま何をしているか」（担当が知らせた手順。止まっていれば警告）
+  //   4 行目: 進捗率の棒
   card(t, task, at, now) {
     const c = this.color(t, task.status), waiting = task.status === "waiting";
-    let foot = "";
-    if (task.status === "running" && task.started) {
-      const quiet = now - task.last;
-      foot = quiet > STALE_S ? `記録が ${span(quiet)} 止まっています` : `${span(now - task.started)} 経過`;
-    } else if (task.status === "done" && task.started) {
-      foot = `${span(task.last - task.started)}`;
-    }
-    const detail = [foot, task.runs > 1 ? `${task.runs} 回目` : ""].filter(Boolean).join(" · ");
+    const running = task.status === "running", done = task.status === "done";
+    const quiet = running && task.last ? now - task.last : 0;
+    const stalled = quiet > STALE_S;
+    const time = running && task.started ? span(now - task.started)
+      : done && task.started ? span(task.last - task.started) : "";
+    const p = task.progress;
+    const doing = stalled ? `${Math.floor(quiet / 60)}分 動きなし` // 札の横に収まるよう、短い言葉で出す
+      : running && p ? `${p.done}/${p.total} ${p.step}`.trim() : "";
+    const detail = [doing, task.runs > 1 ? `${task.runs} 回目` : ""].filter(Boolean).join(" · ");
     return v_flex().id(`card-${task.id}`).absolute().left(at.x).top(at.y).w(CARD_W).h(CARD_H)
-      .px(12).py(9).gap(3).rounded(9).bg(t.background)
-      .border(1).border_color(task.status === "running" ? c : t.border)
+      .px(CARD_PX).py(9).gap(3).rounded(9).bg(t.background)
+      .border(1).border_color(running ? c : t.border)
       .when(waiting, (el) => el.opacity(0.6))
       .child(h_flex().items_center().gap(6)
         .child(this.mark(t, task.status))
         .child(div().font_family(MONO()).text_size(11).text_color(t.muted).child(task.root ? "メインセッション" : task.id))
         .child(div().flex_1())
-        .child(div().text_size(11).text_color(c).child(LABEL[task.status] ?? task.status)))
+        .child(div().text_size(11).text_color(c).child([LABEL[task.status] ?? task.status, time].filter(Boolean).join(" · "))))
       .child(div().text_size(13).font_semibold().truncate().child(task.title))
       .child(h_flex().items_center().gap(7).h(18)
         .child(this.model(t, task))
-        .child(div().text_size(11).text_color(t.dim).truncate().child(detail)));
+        .child(div().text_size(11).text_color(stalled ? t.blocked : t.dim).truncate().child(detail)))
+      .child(this.bar(t, task, c));
+  }
+
+  // 進捗率の棒。完了は端まで、実行中は担当が知らせた割合まで塗る。
+  // 知らせが無い実行中のタスクと、まだ動いていないタスクは、空の棒のままにする（割合を作らない）。
+  bar(t, task, color) {
+    const p = task.progress;
+    const ratio = task.status === "done" ? 1 : task.status === "running" && p ? p.done / p.total : 0;
+    const width = CARD_W - CARD_PX * 2 - 2; // カードの枠線の分を引く
+    return div().mt(4).w(width).h(3).flex_none().rounded(2).bg(t.border).overflow_hidden()
+      .child(div().h(3).w(Math.round(width * ratio)).rounded(2).bg(color));
   }
 
   // モデルの札。どのカードにも同じ位置に出す。まだ動いていないタスクは枠だけの薄い札、

@@ -3,6 +3,8 @@
 
 使い方:
   delegate-dag plan < plan.json     計画を登録する（メインセッションが委譲前に実行）
+  delegate-dag progress "Task 1" 2/5 "いまの手順"
+                                    タスクの進み具合を知らせる（担当のサブエージェントが実行）
   delegate-dag status [--terminal ID]
                                     計画と進捗を突き合わせた JSON を出す（Herdr の mod が読む）
 
@@ -19,6 +21,9 @@ model は、そのタスクをやる予定のモデル（メインセッショ�
 
 図のいちばん上流には「計画を立てる」（メインセッション）を自動で置く。計画には書かない。
 
+進捗率: Claude Code の記録には「何割終わったか」が無いので、担当が progress で自分から知らせる。
+「2/5」は 5 つの手順のうち 2 つ終えた、という意味。知らせが無いタスクは割合を出さない（作らない）。
+
 依存（needs）は計画に書かれたものだけを使う。進捗は Claude Code が残す記録
 （~/.claude/projects/<プロジェクト>/<セッション>/subagents/agent-*.meta.json）から読む。
 Agent ツールの description が「Task 1 ...」のようにタスクの id で始まるものを、そのタスクの担当とみなす。
@@ -29,6 +34,7 @@ Agent ツールの description が「Task 1 ...」のようにタスクの id �
 同じ題名（title）で登録し直すと同じ計画の更新として扱い、最初の登録時刻を保つ。題名を変えると新しい計画になる。
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -119,11 +125,12 @@ def owner(description, ids):
 ROOT = "__plan__"  # 自動で置く「計画を立てる」の id
 
 
-def join(plan, agents, now, known=None):
+def join(plan, agents, now, known=None, progress=None):
     """計画とサブエージェントの記録を突き合わせ、タスクごとの状態を決める。
 
     状態: done（完了） / running（実行中） / ready（着手できる） / waiting（依存の完了待ち）
     先頭に「計画を立てる」（メインセッション。root）を足し、依存の無いタスクをそこにつなぐ。
+    progress は、担当が知らせた進み具合（id → {done, total, step}）。
     """
     ids = [t["id"] for t in plan["tasks"]]
     mine = {tid: [] for tid in ids}
@@ -139,6 +146,8 @@ def join(plan, agents, now, known=None):
             status = t["status"]
         elif runs:
             status = "done" if all(a["finished"] for a in runs) else "running"
+        elif t["id"] in (progress or {}):  # 記録は無いが進み具合の知らせがある（メインセッション自身の作業）
+            status = "running"
         else:
             status = "todo"
         row = {"id": t["id"], "title": t["title"], "needs": t["needs"], "status": status, "runs": len(runs)}
@@ -147,6 +156,9 @@ def join(plan, agents, now, known=None):
         if runs:
             row["started"] = runs[0]["started"]
             row["last"] = max(a["last"] for a in runs)  # 最後に記録が動いた時刻
+        if t["id"] in (progress or {}):
+            p = progress[t["id"]]
+            row["progress"] = {"done": p["done"], "total": p["total"], "step": p.get("step", "")}
         out.append(row)
 
     done = {r["id"] for r in out if r["status"] == "done"}
@@ -269,25 +281,66 @@ def cmd_plan(_args):
     print(f"計画を{'更新' if same else '登録'}しました: {len(plan['tasks'])} タスク（{path}）")
 
 
+def progress_dir(plan_path):
+    """その計画の進み具合の置き場。計画のファイルとは別にして、同時に書いても壊れないようにする。"""
+    return STATE_DIR / "progress" / plan_path.stem
+
+
+def read_progress(plan_path):
+    out = {}
+    for f in progress_dir(plan_path).glob("*.json"):
+        try:
+            p = json.loads(f.read_text())
+            out[p["id"]] = p
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+def cmd_progress(args):
+    m = re.fullmatch(r"(\d+)/(\d+)", args.ratio)
+    if not m or int(m[2]) < 1 or int(m[1]) > int(m[2]):
+        sys.exit("進み具合は「終えた数/全体の数」で書いてください（例: 2/5）")
+    # そのタスクを含む計画のうち、同じターミナルで登録されたものを優先し、新しいものを選ぶ
+    terminal = os.environ.get("HC_TERMINAL_ID")
+    found = [(f, p) for f, p in stored_plans() if any(t["id"] == args.task for t in p["tasks"])]
+    found.sort(key=lambda fp: fp[1].get("terminal") == terminal, reverse=True)
+    if not found:
+        sys.exit(f"「{args.task}」というタスクのある計画が見つかりません")
+    folder = progress_dir(found[0][0])
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (hashlib.sha1(args.task.encode()).hexdigest()[:12] + ".json")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"id": args.task, "done": int(m[1]), "total": int(m[2]),
+                               "step": args.step.strip(), "at": time.time()}, ensure_ascii=False))
+    tmp.replace(path)
+    print(f"{args.task}: {m[1]}/{m[2]} {args.step}".rstrip())
+
+
 def cmd_status(args):
-    plans = [p for _, p in stored_plans()]
+    plans = stored_plans()
     if args.terminal:
-        plans = [p for p in plans if p.get("terminal") == args.terminal]
+        plans = [(f, p) for f, p in plans if p.get("terminal") == args.terminal]
     if not plans:
         print(json.dumps({"plan": None}))
         return
-    plan = plans[0]  # 新しく更新されたものを使う
+    path, plan = plans[0]  # 新しく更新されたものを使う
     agents, known = read_agents(plan["project"], plan["created"] - 5)
     planner = MODEL_ID.match(plan.get("planner") or "")
     if planner:
         known[planner[1]] = plan["planner"]  # メインセッションのモデルは、記録より確かなのでこちらを使う
-    print(json.dumps({"plan": join(plan, agents, time.time(), known)}, ensure_ascii=False))
+    print(json.dumps({"plan": join(plan, agents, time.time(), known, read_progress(path))}, ensure_ascii=False))
 
 
 def main():
     parser = argparse.ArgumentParser(description="委譲したタスクの依存関係と進捗をまとめる")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan", help="標準入力の計画を登録する").set_defaults(run=cmd_plan)
+    pr = sub.add_parser("progress", help="タスクの進み具合を知らせる")
+    pr.add_argument("task", help="タスクの id（例: \"Task 1\"）")
+    pr.add_argument("ratio", help="終えた手順の数/全体の数（例: 2/5）")
+    pr.add_argument("step", nargs="?", default="", help="いま取りかかっている手順")
+    pr.set_defaults(run=cmd_progress)
     st = sub.add_parser("status", help="計画と進捗を JSON で出す")
     st.add_argument("--terminal", help="この Herdr ターミナルで登録された計画に絞る")
     st.set_defaults(run=cmd_status)

@@ -81,6 +81,15 @@ class Join(unittest.TestCase):
                  "opus": "Opus 5.5", "haiku": "Haiku", None: None}
         self.assertEqual({m: dag.formal(m, known) for m in cases}, cases)
 
+    def test_progress_is_attached_and_marks_main_tasks_running(self):
+        p = plan(("Task 1", [], {}), ("Task 2", [], {}), ("Task 3", [], {}))
+        progress = {"Task 1": {"done": 2, "total": 5, "step": "テストを書く"}, "Task 2": {"done": 0, "total": 3}}
+        got = {t["id"]: t for t in dag.join(p, [agent("Task 1 実装", False)], now=0, progress=progress)["tasks"]}
+        self.assertEqual(got["Task 1"]["progress"], {"done": 2, "total": 5, "step": "テストを書く"})
+        # 記録の無いタスクでも、進み具合の知らせがあれば実行中とみなす
+        self.assertEqual((got["Task 2"]["status"], got["Task 2"]["progress"]["total"]), ("running", 3))
+        self.assertNotIn("progress", got["Task 3"])
+
     def test_plan_node_is_added_upstream(self):
         p = plan(("A", [], {}), ("B", ["A"], {}), ("C", ["A", "B"], {}))
         p["planner"] = "claude-fable-5-2"
