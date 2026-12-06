@@ -15,13 +15,16 @@ const SETTLE_MS = 300; // 列の大きさがこれだけ変わらなければ「
 // 判断の本体。m は前回までの記憶（呼ぶたびに更新して返す）。
 // 返す want は "hide"（隠す）/ "measure"（位置を実測したい）/ "show"（rect の位置に出す）のどれか。
 // "show" に verify: true が付いているときは「出したまま、裏で実測して確かめてほしい」の意味。
-function decide(m, { host, slot, now, rects }) {
+function decide(m, { host, slot, now, rects, covered }) {
   const hostKey = host ? `${host.id}:${host.x}:${host.y}:${host.w}:${host.h}` : null;
   // 画面の切り替え（デスクトップが横にすべるアニメーション）の間、Herdr の窓は移動中の位置
   // （x = 2001, 836, 268 …）として報告される。位置が変わったら即座に隠し、落ち着くまで待つ
   if (hostKey !== m.hostKey) m = { ...m, hostKey, since: now };
   if (!host || !slot || !slot.visible || !slot.size) return { m, want: "hide", key: null };
   if (now - m.since < STABLE_MS) return { m, want: "hide", key: null };
+  // Herdr がアプリ内のモーダル（GitHub の一覧、Agent Usage、コマンドパレットなど）を出している間は隠す。
+  // 自分は Herdr とは別の窓で、その上に重なっているので、出したままだとモーダルの上にかぶさってしまう
+  if (covered) return { m, want: "hide", key: null };
   // 実測の結果は「窓の位置・大きさ」「レイアウトの形」「列の大きさ」が同じ間だけ使い回せる
   const slotKey = `${slot.shape}|${slot.size.width}x${slot.size.height}`;
   if (slotKey !== m.slotKey) m = { ...m, slotKey, slotSince: now };
@@ -70,18 +73,35 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
   let m = { hostKey: null, since: 0 }, reading = { host: null, above: [] }, readingSeq = 0, glueSeq = -1;
   let slot = readSlot(slotFile), measuring = false, shown = false, child = null, stopped = false;
   let outside = null; // 列の角の外側の色（最後に実測したもの）
+  let covered = false, asking = false; // Herdr がモーダルを出しているか／問い合わせ中か
   const status = { shown: false, rect: null, host: null, calibrated: false };
+
+  // 隠す・出すは、窓を本当に閉じたり開いたりせず、「透明にしてクリックも素通しにする」で行う。理由は 2 つ:
+  //   - macOS は窓を開くたびに、中央から広がるようなアニメーションを付ける。透明度の切り替えなら一瞬で終わる
+  //   - 窓を閉じると Chromium が描いた絵を捨てるので、開き直した瞬間に白い画面が見える。開いたままなら絵が残る
+  function conceal() {
+    win.setOpacity(0);
+    win.setIgnoreMouseEvents(true);
+    if (win.isFocused()) win.blur(); // 見えない窓がキー入力を受け取り続けないようにする
+  }
+  function reveal() {
+    win.setIgnoreMouseEvents(false);
+    win.setOpacity(1);
+  }
+  // 最初に 1 回だけ、透明なまま窓を開いておく（開くときのアニメーションは、見えない状態で済ませる）
+  conceal();
+  win.showInactive();
 
   function tick() {
     if (stopped) return;
     setCorners(slot?.radius, outside); // 角の丸み（列の mod がレイアウトの設定から求めて知らせてくる）と、角の外側の色（実測で分かる）
-    const d = decide(m, { host: reading.host, slot, now: Date.now(), rects });
+    const d = decide(m, { host: reading.host, slot, now: Date.now(), rects, covered });
     m = d.m;
     if (d.want === "measure" && !measuring) calibrate(d.key, reading.host, slot);
     if (d.want === "show") {
       show(d.rect);
       if (d.verify && !measuring) calibrate(d.key, reading.host, slot); // 出したまま、裏で実測して確かめる
-    } else if (shown) { win.hide(); shown = false; log({ event: "hide" }); }
+    } else if (shown) { conceal(); shown = false; log({ event: "hide" }); }
     Object.assign(status, { shown, rect: shown ? win.getBounds() : null, host: reading.host, calibrated: d.want === "show" && rects.has(d.key) });
     onChange();
   }
@@ -93,7 +113,7 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
     catch (e) { r = { ok: false, reason: String(e.message || e) }; }
     measuring = false;
     // 撮っている間にレイアウトや窓の位置が変わっていたら、この結果は古いので捨てる（次の tick で撮り直す）
-    const fresh = decide(m, { host: reading.host, slot, now: Date.now(), rects }).key === key;
+    const fresh = decide(m, { host: reading.host, slot, now: Date.now(), rects, covered }).key === key;
     if (r.ok && fresh) { rects.set(key, r.rect); outside = r.outside; }
     else if (!r.ok && fresh) {
       m = m.failKey === key ? { ...m, fails: m.fails + 1 } : { ...m, failKey: key, fails: 1 };
@@ -113,8 +133,8 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
       layout();
     }
     if (!shown) {
-      // showInactive: 表示はするが、キーボードの入力先（フォーカス）は奪わない。Herdr で打っている最中に出ても邪魔しない
-      win.showInactive();
+      // 見えるようにするだけで、キーボードの入力先（フォーカス）は奪わない。Herdr で打っている最中に出ても邪魔しない
+      reveal();
       shown = true;
       glueSeq = -1;
       log({ event: "show", bounds });
@@ -130,6 +150,26 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
       if (!glued) win.moveAbove(`window:${host.id}:0`);
     }
   }
+
+  // Herdr がモーダルを出しているかを、Herdr 自身に尋ねる（herdr-app status の overlays）。
+  // mod の側からはモーダルの有無を知る方法が無いので、列が出ている間だけ、短い間隔（0.08 秒）で尋ね続ける。
+  // 間隔が長いと、モーダルが開いてから隠れるまでの間、ブラウザがモーダルの上に見えてしまう。
+  // 1 回 0.01 秒ほどで終わる軽い問い合わせ（CPU は 1 コアの数 % 程度）
+  function askCovered() {
+    if (stopped || asking || !reading.host || !slot?.visible) return;
+    asking = true;
+    execFile(herdrApp(), ["status"], { timeout: 2000 }, (e, out) => {
+      asking = false;
+      let next = false;
+      try { next = !e && (JSON.parse(out).overlays || []).length > 0; } catch { /* 読めなければ「出ていない」とみなす */ }
+      if (next === covered) return;
+      covered = next;
+      log({ event: covered ? "covered" : "uncovered" });
+      tick();
+    });
+  }
+  // 自分の窓から入力先が離れた瞬間（＝Herdr 側を押した瞬間）は、モーダルが開いた可能性が高いので、すぐ尋ねる
+  win.on("blur", askCovered);
 
   function runTracker(bin) {
     if (stopped) return;
@@ -152,7 +192,7 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
     if (s && JSON.stringify(s) !== JSON.stringify(slot)) { slot = s; tick(); }
   };
   const watcher = fs.watch(stateDir, (_ev, name) => { if (!name || name === "slot.json") reloadSlot(); });
-  const timers = [setInterval(reloadSlot, 500), setInterval(tick, 100)]; // 100 ms ごとの tick は「250 ms 待つ」を進めるため
+  const timers = [setInterval(reloadSlot, 500), setInterval(tick, 100), setInterval(askCovered, 80)]; // 100 ms ごとの tick は「250 ms 待つ」を進めるため
 
   const src = path.join(__dirname, "tracker.swift"), bin = path.join(stateDir, "tracker");
   ensureTracker(src, bin).then(runTracker, (e) => log({ event: "error", where: "tracker-build", message: e.message }));
