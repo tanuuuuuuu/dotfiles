@@ -63,7 +63,8 @@
     "f4": "project-search.next",
     "shift-f4": "project-search.prev",
     "cmd-shift-u": "mod.open:agent-usage",
-    "cmd-shift-i": "mod.open:issues"
+    "cmd-shift-i": "mod.open:issues",
+    "cmd-shift-t": "mod.open:delegate-dag"
   },
   "terminal": {
     "cmd-f": "terminal.search",

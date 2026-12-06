@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "Delegate DAG",
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.9,
+    "height": 0.8
+  },
+  "palette": [
+    {
+      "title": "Delegate DAG",
+      "command": "mod.open",
+      "args": {
+        "name": "delegate-dag"
+      },
+      "group": "Agents",
+      "words": "subagent tasks dependency progress graph 委譲 依存 進捗"
+    }
+  ]
+}

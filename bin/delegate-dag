@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""delegate-dag: サブエージェントへ委譲したタスクの依存関係と進捗をまとめる。
+
+使い方:
+  delegate-dag plan < plan.json     計画を登録する（メインセッションが委譲前に実行）
+  delegate-dag status [--terminal ID]
+                                    計画と進捗を突き合わせた JSON を出す（Herdr の mod が読む）
+
+計画（標準入力の JSON）:
+  {"title": "区切り線の整理",
+   "tasks": [{"id": "Task 1", "title": "clock を整理", "needs": [], "model": "sonnet"},
+             {"id": "Task 2", "title": "区切り線を移す", "needs": ["Task 1"], "model": "opus"},
+             {"id": "Task 3", "title": "受け入れ確認", "needs": ["Task 2"], "model": "fable", "status": "done"}]}
+
+model は、そのタスクをやる予定のモデル（メインセッション自身がやるなら自分のモデル）。
+サブエージェントが起動した後は、記録に残った実際のモデルを優先して出す。
+モデル名は「Opus 5.5」のような正式な名前と版にそろえる。「sonnet」のような呼び名だけのときは、
+最近動いた記録から版を補う。
+
+図のいちばん上流には「計画を立てる」（メインセッション）を自動で置く。計画には書かない。
+
+依存（needs）は計画に書かれたものだけを使う。進捗は Claude Code が残す記録
+（~/.claude/projects/<プロジェクト>/<セッション>/subagents/agent-*.meta.json）から読む。
+Agent ツールの description が「Task 1 ...」のようにタスクの id で始まるものを、そのタスクの担当とみなす。
+記録が無いタスク（メインセッション自身がやる作業など）は、計画の status をそのまま使う。
+
+どの記録を数えるか: 計画を登録したプロジェクトの中で、計画の登録より後に起動されたサブエージェント。
+セッションでは絞らない（会話を再開するとセッションの ID が変わり、前後の記録が別のフォルダに分かれるため）。
+同じ題名（title）で登録し直すと同じ計画の更新として扱い、最初の登録時刻を保つ。題名を変えると新しい計画になる。
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "delegate-dag"
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+MANUAL = {"todo", "running", "done"}
+
+
+def check_plan(plan):
+    """計画の形を確かめ、整えた {title, tasks} を返す。おかしければ ValueError。"""
+    if not isinstance(plan, dict) or not isinstance(plan.get("tasks"), list) or not plan["tasks"]:
+        raise ValueError("tasks（タスクの一覧）がありません")
+    tasks, ids = [], set()
+    for t in plan["tasks"]:
+        if not isinstance(t, dict):
+            raise ValueError("タスクはオブジェクトで書いてください")
+        tid, title = str(t.get("id", "")).strip(), str(t.get("title", "")).strip()
+        if not tid or not title:
+            raise ValueError(f"id と title は必須です: {t}")
+        if tid in ids:
+            raise ValueError(f"id が重複しています: {tid}")
+        ids.add(tid)
+        task = {"id": tid, "title": title, "needs": [str(n) for n in t.get("needs") or []]}
+        if t.get("model"):
+            task["model"] = str(t["model"]).strip()
+        if t.get("status") is not None:
+            if t["status"] not in MANUAL:
+                raise ValueError(f"{tid}: status は {sorted(MANUAL)} のどれかです")
+            task["status"] = t["status"]
+        tasks.append(task)
+    for t in tasks:
+        for n in t["needs"]:
+            if n not in ids:
+                raise ValueError(f"{t['id']}: needs にある {n} というタスクがありません")
+    layers(tasks)  # 循環していればここで ValueError
+    return {"title": str(plan.get("title", "")).strip(), "tasks": tasks}
+
+
+def layers(tasks):
+    """各タスクが左から何列目か（依存をたどった最長の深さ）。循環は ValueError。"""
+    needs = {t["id"]: t["needs"] for t in tasks}
+    depth, visiting = {}, set()
+
+    def walk(tid):
+        if tid in depth:
+            return depth[tid]
+        if tid in visiting:
+            raise ValueError(f"依存が循環しています: {tid}")
+        visiting.add(tid)
+        depth[tid] = 1 + max((walk(n) for n in needs[tid]), default=-1)
+        visiting.discard(tid)
+        return depth[tid]
+
+    for tid in needs:
+        walk(tid)
+    return depth
+
+
+MODEL_ID = re.compile(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$")  # claude-opus-5-5、claude-sonnet-4-5-20250929
+
+
+def formal(model, known=None):
+    """モデル名を正式な名前と版にそろえる。「claude-fable-5-2」→「Fable 5.2」。
+
+    「sonnet」のような呼び名だけのときは、known（呼び名 → 最近動いた正式な ID）から版を補う。
+    補えなければ「Sonnet」とだけ出す。
+    """
+    if not model:
+        return None
+    m = MODEL_ID.match(model) or MODEL_ID.match((known or {}).get(model.lower(), ""))
+    if not m:
+        return model if model.startswith("claude-") else model.capitalize()
+    return f"{m[1].capitalize()} {m[2]}" + (f".{m[3]}" if m[3] else "")
+
+
+def owner(description, ids):
+    """description の先頭にある id のタスク。「Task 1 ...」は Task 1、「Task 10 ...」は Task 1 ではなく Task 10。"""
+    for tid in sorted(ids, key=len, reverse=True):
+        if re.match(rf"\s*{re.escape(tid)}(?![0-9A-Za-z_])", description or ""):
+            return tid
+    return None
+
+
+ROOT = "__plan__"  # 自動で置く「計画を立てる」の id
+
+
+def join(plan, agents, now, known=None):
+    """計画とサブエージェントの記録を突き合わせ、タスクごとの状態を決める。
+
+    状態: done（完了） / running（実行中） / ready（着手できる） / waiting（依存の完了待ち）
+    先頭に「計画を立てる」（メインセッション。root）を足し、依存の無いタスクをそこにつなぐ。
+    """
+    ids = [t["id"] for t in plan["tasks"]]
+    mine = {tid: [] for tid in ids}
+    for a in agents:
+        tid = owner(a.get("description"), ids)
+        if tid:
+            mine[tid].append(a)
+
+    out = []
+    for t in plan["tasks"]:
+        runs = sorted(mine[t["id"]], key=lambda a: a["started"])
+        if "status" in t:  # メインセッションが明示したものを優先する
+            status = t["status"]
+        elif runs:
+            status = "done" if all(a["finished"] for a in runs) else "running"
+        else:
+            status = "todo"
+        row = {"id": t["id"], "title": t["title"], "needs": t["needs"], "status": status, "runs": len(runs)}
+        # モデル: 記録があれば実際に動いたもの、無ければ計画に書かれた予定
+        row["model"] = formal((runs[-1].get("model") if runs else None) or t.get("model"), known)
+        if runs:
+            row["started"] = runs[0]["started"]
+            row["last"] = max(a["last"] for a in runs)  # 最後に記録が動いた時刻
+        out.append(row)
+
+    done = {r["id"] for r in out if r["status"] == "done"}
+    depth = layers(plan["tasks"])
+    for r in out:
+        if r["status"] == "todo":
+            r["status"] = "ready" if all(n in done for n in r["needs"]) else "waiting"
+        r["layer"] = depth[r["id"]] + 1
+        r["needs"] = r["needs"] or [ROOT]
+    root = {"id": ROOT, "root": True, "title": "計画を立てる", "needs": [], "status": "done", "runs": 0,
+            "model": formal(plan.get("planner"), known), "layer": 0}
+    return {
+        "title": plan.get("title", ""),
+        "terminal": plan.get("terminal"),
+        "cwd": plan.get("cwd"),
+        "created": plan.get("created"),
+        "now": now,
+        "tasks": [root] + out,
+    }
+
+
+def model_in(lines):
+    """記録の行の中から、応答したモデルの正式な ID（claude-...）を探す。"""
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        model = (r.get("message") or {}).get("model") if r.get("type") == "assistant" else None
+        if model and model.startswith("claude-"):
+            return model
+    return None
+
+
+def agent_model(log):
+    """サブエージェントの記録の先頭から、実際に動いたモデルを読む。"""
+    try:
+        with log.open() as f:
+            return model_in(line for _, line in zip(range(60), f))
+    except OSError:
+        return None
+
+
+def session_model(log):
+    """メインセッションの記録の末尾から、いま応答しているモデルを読む。"""
+    try:
+        with log.open("rb") as f:
+            f.seek(max(0, log.stat().st_size - 512 * 1024))
+            return model_in(reversed(f.read().decode("utf-8", "ignore").splitlines()))
+    except OSError:
+        return None
+
+
+RECENT = 40  # 版を補うために見る、古い記録の数
+
+
+def read_agents(project, since):
+    """サブエージェントの記録を読む。
+
+    返すもの: (since より後に起動されたエージェントの一覧, 呼び名 → 最近動いた正式な ID の対応)
+    """
+    records = []
+    for meta in Path(project).glob("*/subagents/agent-*.meta.json"):
+        try:
+            m = json.loads(meta.read_text())
+            log = meta.with_name(meta.name.replace(".meta.json", ".jsonl"))
+            st = (log if log.exists() else meta).stat()
+        except (OSError, ValueError):
+            continue  # 書きかけ・消えた直後は次の回で読める
+        records.append((getattr(st, "st_birthtime", st.st_mtime), st.st_mtime, m, log))
+    records.sort(key=lambda r: r[0], reverse=True)
+
+    agents, known = [], {}
+    for i, (started, last, m, log) in enumerate(records):
+        if started < since and i >= RECENT:
+            break  # 新しい順なので、これより後ろは対象外
+        model = agent_model(log) or m.get("model")
+        found = MODEL_ID.match(model or "")
+        if found:
+            known.setdefault(found[1], model)
+        if started >= since:
+            agents.append({"description": m.get("description", ""), "model": model,
+                           "finished": bool(m.get("finished")), "started": started, "last": last})
+    return agents, known
+
+
+def stored_plans():
+    """登録済みの計画を (ファイル, 中身) で、更新の新しい順に返す。"""
+    plans = []
+    for f in STATE_DIR.glob("*.json"):
+        try:
+            plans.append((f, json.loads(f.read_text())))
+        except (OSError, ValueError):
+            continue
+    return sorted(plans, key=lambda fp: fp[1].get("updated", 0), reverse=True)
+
+
+def cmd_plan(_args):
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.exit("CLAUDE_CODE_SESSION_ID がありません（Claude Code の中から実行してください）")
+    try:
+        plan = check_plan(json.load(sys.stdin))
+    except ValueError as e:
+        sys.exit(f"計画を登録できません: {e}")
+    logs = list(CLAUDE_DIR.glob(f"projects/*/{session}.jsonl"))
+    if not logs:
+        sys.exit(f"このセッションの記録が見つかりません: {session}")
+    project = str(logs[0].parent)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    # 同じプロジェクト・同じ題名の計画があれば、その更新として扱う（最初の登録時刻を保つ）
+    same = [(f, p) for f, p in stored_plans() if p.get("project") == project and p.get("title") == plan["title"]]
+    path, created = (same[0][0], same[0][1].get("created", now)) if same else (STATE_DIR / f"{int(now)}-{session[:8]}.json", now)
+    plan.update(project=project, terminal=os.environ.get("HC_TERMINAL_ID"), cwd=os.getcwd(),
+                planner=session_model(logs[0]), created=created, updated=now)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(plan, ensure_ascii=False, indent=2))
+    tmp.replace(path)
+    print(f"計画を{'更新' if same else '登録'}しました: {len(plan['tasks'])} タスク（{path}）")
+
+
+def cmd_status(args):
+    plans = [p for _, p in stored_plans()]
+    if args.terminal:
+        plans = [p for p in plans if p.get("terminal") == args.terminal]
+    if not plans:
+        print(json.dumps({"plan": None}))
+        return
+    plan = plans[0]  # 新しく更新されたものを使う
+    agents, known = read_agents(plan["project"], plan["created"] - 5)
+    planner = MODEL_ID.match(plan.get("planner") or "")
+    if planner:
+        known[planner[1]] = plan["planner"]  # メインセッションのモデルは、記録より確かなのでこちらを使う
+    print(json.dumps({"plan": join(plan, agents, time.time(), known)}, ensure_ascii=False))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="委譲したタスクの依存関係と進捗をまとめる")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("plan", help="標準入力の計画を登録する").set_defaults(run=cmd_plan)
+    st = sub.add_parser("status", help="計画と進捗を JSON で出す")
+    st.add_argument("--terminal", help="この Herdr ターミナルで登録された計画に絞る")
+    st.set_defaults(run=cmd_status)
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

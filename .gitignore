@@ -52,6 +52,8 @@ token.json
 !.config/herdr-app/mods/browser-link/
 # browser-pane: 自作。アプリ内のブラウザを重ねる列（位置の目印と、出し入れの通知）
 !.config/herdr-app/mods/browser-pane/
+# delegate-dag: 自作。サブエージェントへ委譲したタスクの依存関係と進捗の図（中身は bin/delegate-dag が集計）
+!.config/herdr-app/mods/delegate-dag/
 
 # herdr-browser: npm で入れる Electron 本体（約 250MB）。setup.sh が npm install で入れ直す
 herdr-browser/node_modules/

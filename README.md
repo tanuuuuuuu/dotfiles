@@ -38,6 +38,8 @@ macOS 用の個人設定ファイル管理リポジトリ。
 ├── setup.sh               # セットアップスクリプト
 ├── macos.sh               # macOS 設定用スクリプト
 ├── herdr-browser/         # Herdr アプリの中に重ねて表示するブラウザ（Electron は npm で入れる。mod browser-pane / browser-link から使う）
+├── bin/                   # 自作スクリプト（~/.local/bin にリンク）
+├── tests/                 # bin/ のスクリプトのテスト（python3 -m unittest discover tests）
 │
 ├── .config/               # ~/.config/ にリンク
 │   ├── ghostty/           # ターミナル設定
