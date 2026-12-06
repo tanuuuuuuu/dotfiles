@@ -22,7 +22,6 @@ import argparse
 import json
 import os
 import re
-import sys
 from pathlib import Path
 
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))

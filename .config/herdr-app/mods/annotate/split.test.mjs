@@ -1,7 +1,7 @@
 // 実行: node --test .config/herdr-app/mods/annotate/split.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cuts, slot, pieces, tables, sections } from "./split.js";
+import { cuts, slot, pieces, tables, sections, weights } from "./split.js";
 
 const TEXT = [
   "最初の段落。",           // 0
@@ -50,14 +50,23 @@ test("最後のかたまりの中の選択と、位置が分からない選択�
 });
 
 test("文章を差し込む位置で分ける。つなげると元の文章に戻る", () => {
-  const ends = [TEXT.indexOf("最初") + 2, TEXT.indexOf("項目 A") + 3, null];
-  const got = pieces(TEXT, ends);
+  const marks = [TEXT.indexOf("最初") + 2, TEXT.indexOf("項目 A") + 3, null].map((end) => ({ end }));
+  const got = pieces(TEXT, marks);
   assert.equal(got.map((p) => TEXT.slice(p.from, p.to)).join(""), TEXT);
   assert.deepEqual(got.map((p) => TEXT.slice(p.from, p.to).split("\n")[0]), ["最初の段落。", "- 項目 A", "- 項目 B"]);
 });
 
 test("差し込むものが無ければ、文章は 1 つのまま", () => {
-  assert.deepEqual(pieces(TEXT, []), [{ from: 0, to: TEXT.length }]);
+  assert.deepEqual(pieces(TEXT, []), [{ from: 0, to: TEXT.length, after: [] }]);
+});
+
+test("差し込むものは、各範囲の終わりに、渡した順で返る", () => {
+  const a = { end: TEXT.indexOf("最初") + 2 };         // 最初の段落の中
+  const b = { end: TEXT.indexOf("最初") + 4 };         // 同じかたまりの中（a の次）
+  const c = { end: TEXT.indexOf("項目 A") + 3 };
+  const last = { end: null };                          // 位置が分からない: 最後の範囲
+  const got = pieces(TEXT, [b, a, c, last]);
+  assert.deepEqual(got.map((p) => p.after), [[b, a], [c], [last]]);
 });
 
 const DOC = [
@@ -109,3 +118,6 @@ test("文章を、表とそれ以外に分ける。つなげると元に戻る",
   assert.deepEqual(got.map((s) => Boolean(s.table)), [false, true, false]);
 });
 
+test("表の列の幅の比は、中身の長さ（全角は 2）に下限を設けたもの", () => {
+  assert.deepEqual(weights(DOC, tables(DOC)[0].rows), [4, 17, 12]);
+});

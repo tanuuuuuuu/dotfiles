@@ -7,6 +7,9 @@
 //   text  書いたコメント（改行を含んでよい。画像だけなら空）
 //   images 付けた画像のファイル名の一覧（無いこともある）
 
+// 全体へのコメント（どの箇所にも付けないもの）かどうか
+export const isNote = (c) => c.item === null;
+
 // 引用の長さの上限。長い箇所を選んでも、どこのことか分かれば足りる（相手は元の文章を持っている）
 export const QUOTE_MAX = 200;
 
@@ -22,7 +25,7 @@ export function quote(text) {
 // 全体へのコメントは、書いた順のまま最後に置く。
 export function ordered(comments, ids) {
   const at = new Map(ids.map((id, i) => [id, i]));
-  const place = (c) => (c.item === null ? Infinity : at.get(c.item) ?? -1);
+  const place = (c) => (isNote(c) ? Infinity : at.get(c.item) ?? -1);
   return [...comments].sort((a, b) => {
     const pa = place(a), pb = place(b);
     return pa === pb ? (a.start ?? 0) - (b.start ?? 0) : pa - pb;
@@ -34,7 +37,7 @@ export function ordered(comments, ids) {
 // 画像は中身を送れないので、ファイルの場所を書いて、相手に読んでもらう。where はファイル名から場所を作る関数
 export function compose(comments, ids, where = (name) => name) {
   return ordered(comments, ids).map((c) => [
-    ...(c.item === null ? [] : [quote(c.quote)]),
+    ...(isNote(c) ? [] : [quote(c.quote)]),
     ...(c.text.trim() ? [c.text.trim()] : []),
     ...(c.images ?? []).map((name) => `画像: ${where(name)}`),
   ].join("\n")).join("\n\n");

@@ -3,6 +3,9 @@
 // 入力欄やコメントは、選んだ箇所のすぐ下に出したい。文章は 1 つの部品として描かれていて途中には
 // 何も挟めないので、「選んだ箇所を含むかたまりの終わり」で文章を 2 つに分け、その間に差し込む。
 
+// コードの囲み（``` か ~~~）の行。cuts と tables が、囲みの中かどうかを数えるのに使う
+const FENCE = /^\s*(```|~~~)/;
+
 // 切ってよい位置（次のかたまりが始まる位置）の一覧。
 //   - 空行の次で、行頭から始まる行（字下げされた行は、リストの続きなので切らない）
 //   - 行頭から始まるリストの項目（1 つのリストが 2 つに分かれて描かれるが、見た目はほぼ変わらない）
@@ -14,7 +17,7 @@ export function cuts(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], previous = lines[i - 1];
     const wasFence = fence;
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (FENCE.test(line)) fence = !fence;
     if (i > 0 && !wasFence && !/^\s/.test(line) && line !== "") {
       const afterBlank = previous.trim() === "";
       const listItem = /^([-*+] |\d+[.)] )/.test(line);
@@ -33,14 +36,16 @@ export function slot(text, end, cutList = cuts(text)) {
 }
 
 // 文章を、差し込む位置で区切った範囲の並びにする。
-// ends は選択の終わりの位置の一覧。返すのは [{ from, to }]（to の位置に何かを差し込む。最後の範囲は文章の終わりまで）
-export function pieces(text, ends) {
-  const cutList = cuts(text);
-  const slots = [...new Set(ends.map((end) => slot(text, end, cutList)))].filter((s) => s < text.length).sort((a, b) => a - b);
+// marks は差し込むものの一覧（.end が選択の終わりの位置。分からなければ null）。
+// 返すのは [{ from, to, after }]。to の位置に after（marks のうち、そこに差し込むもの。渡した順）を差し込む。
+// 最後の範囲は文章の終わりまで
+export function pieces(text, marks, cutList = cuts(text)) {
+  const at = new Map(marks.map((mark) => [mark, slot(text, mark.end, cutList)]));
+  const slots = [...new Set(at.values())].filter((s) => s < text.length).sort((a, b) => a - b);
   const out = [];
   let from = 0;
   for (const to of [...slots, text.length]) {
-    if (to > from) out.push({ from, to });
+    if (to > from) out.push({ from, to, after: marks.filter((mark) => at.get(mark) === to) });
     from = to;
   }
   return out;
@@ -82,7 +87,7 @@ export function tables(text) {
   let fence = false, at = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (FENCE.test(line)) fence = !fence;
     if (!fence && ROW.test(line) && RULE.test(lines[i + 1] ?? "")) {
       const table = { from: at, to: at, rows: [cells(line, at)] };
       let pos = at + line.length + 1 + lines[i + 1].length + 1, j = i + 2;
@@ -100,6 +105,15 @@ export function tables(text) {
     at += line.length + 1;
   }
   return out;
+}
+
+// 表の列の幅の比。列ごとに、いちばん長いセルの長さ（全角は 2 と数える）。
+// 短い列がつぶれず、長い列がほかを押しのけないよう、下限と上限を設ける
+const COLUMN_MIN = 4, COLUMN_MAX = 48;
+export function weights(text, rows) {
+  const wide = (cell) => (cell ? [...text.slice(cell.from, cell.to)].reduce((n, ch) => n + (/[^\x00-\xff]/.test(ch) ? 2 : 1), 0) : 0);
+  const columns = Math.max(...rows.map((row) => row.length));
+  return Array.from({ length: columns }, (_, c) => Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, ...rows.map((row) => wide(row[c])))));
 }
 
 // 範囲 [from, to) を、表とそれ以外の文章に分ける。返すのは [{ from, to, table? }]（table があれば表）
