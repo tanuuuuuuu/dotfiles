@@ -96,8 +96,11 @@ export default class DelegateDag extends View {
     const time = running && task.started ? span(now - task.started)
       : done && task.started ? span(task.last - task.started) : "";
     const p = task.progress;
+    // 手順をすべて終えても、担当が報告を書き終えるまでは実行中のまま（次のタスクはまだ始められない）。
+    // 担当の言葉（「完了」など）をそのまま出すと、実行中の色と食い違って見えるので、言い換える
+    const step = p && p.done >= p.total ? "報告をまとめ中" : p?.step;
     const doing = stalled ? `${Math.floor(quiet / 60)}分 動きなし` // 札の横に収まるよう、短い言葉で出す
-      : running && p ? `${p.done}/${p.total} ${p.step}`.trim() : "";
+      : running && p ? `${p.done}/${p.total} ${step}`.trim() : "";
     const detail = [doing, task.runs > 1 ? `${task.runs} 回目` : ""].filter(Boolean).join(" · ");
     return v_flex().id(`card-${task.id}`).absolute().left(at.x).top(at.y).w(CARD_W).h(CARD_H)
       .px(CARD_PX).py(9).gap(3).rounded(9).bg(t.background)
