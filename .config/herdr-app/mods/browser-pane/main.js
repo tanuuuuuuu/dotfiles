@@ -8,7 +8,7 @@
 // 加えて、列が出た瞬間にブラウザ本体（~/dotfiles/herdr-browser）を呼ぶ。キー操作で列だけ出したときも、
 // 本体が動いていなければここで起動する（既に動いていれば何も起きない）。
 import { View, div } from "gpui-kit";
-import { layout, home, exec, readTextFile, writeTextFile, checking } from "herdr";
+import { layout, layoutOptions, home, exec, readTextFile, writeTextFile, checking } from "herdr";
 
 const NODE = "browser";   // レイアウト（layouts/mine.json）でのこの列の名前
 const MARK = "#101217";   // 目印の色（背景は #101216）
@@ -47,6 +47,18 @@ function rightPx(tree) {
   return siblings.slice(at + 1).filter((c) => !c.hidden).reduce((sum, c) => sum + (c.size?.px ?? 0), 0);
 }
 
+// 角の丸み（画面上のポイント）。ブラウザ側はこれと同じ丸みで自分の窓の角を丸める。
+// 角丸は、レイアウトの「オプション」（設定画面の Pane gaps など）が選ばれた値ごとに付けている（layouts/mine.json の
+// options.<名前>.set.<値>.browser.corners）。layout() が返すのはオプションを当てる前の形なので、いま選ばれている値
+// （layoutOptions()）から自分で引く。最後に、レイアウト上の長さをアプリの拡大率で画面上の長さに換算する
+function radius(tree, node, size) {
+  let px = node?.corners?.radii?.[0] ?? 0;
+  for (const [name, value] of Object.entries(layoutOptions() ?? {})) {
+    px = tree?.options?.[name]?.set?.[String(value)]?.[NODE]?.corners?.radii?.[0] ?? px;
+  }
+  return px && size && node?.size?.px ? px * size.width / node.size.px : 0;
+}
+
 export default class BrowserPane extends View {
   init(_props, cx) {
     this.size = null; // この列の大きさ（描画後に分かる）
@@ -65,7 +77,7 @@ export default class BrowserPane extends View {
     const tree = layout();
     const node = find(tree, NODE);
     const state = { visible: Boolean(this.size) && !node?.hidden, size: this.size, mark: MARK, shape: shape(tree),
-      struct: struct(tree), px: node?.size?.px ?? null, rightPx: rightPx(tree) };
+      struct: struct(tree), px: node?.size?.px ?? null, rightPx: rightPx(tree), radius: radius(tree, node, this.size) };
     if (state.visible && !this.wasVisible) exec(LAUNCHER(), ["open"], { timeout: 5000 }).catch(() => null);
     this.wasVisible = state.visible;
     const text = JSON.stringify(state);

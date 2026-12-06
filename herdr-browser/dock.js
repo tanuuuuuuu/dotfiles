@@ -63,16 +63,18 @@ function ensureTracker(src, bin) {
 }
 
 // 見張りを始める。win は自分の窓、onChange は状態が変わったときに main.js へ知らせる関数
-function startDock({ win, stateDir, herdrApp, layout, log, onChange }) {
+function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange }) {
   const slotFile = path.join(stateDir, "slot.json");
   const shotFile = path.join(stateDir, "shot.png");
   const rects = new Map();
   let m = { hostKey: null, since: 0 }, reading = { host: null, above: [] }, readingSeq = 0, glueSeq = -1;
   let slot = readSlot(slotFile), measuring = false, shown = false, child = null, stopped = false;
+  let outside = null; // 列の角の外側の色（最後に実測したもの）
   const status = { shown: false, rect: null, host: null, calibrated: false };
 
   function tick() {
     if (stopped) return;
+    setCorners(slot?.radius, outside); // 角の丸み（列の mod がレイアウトの設定から求めて知らせてくる）と、角の外側の色（実測で分かる）
     const d = decide(m, { host: reading.host, slot, now: Date.now(), rects });
     m = d.m;
     if (d.want === "measure" && !measuring) calibrate(d.key, reading.host, slot);
@@ -92,12 +94,12 @@ function startDock({ win, stateDir, herdrApp, layout, log, onChange }) {
     measuring = false;
     // 撮っている間にレイアウトや窓の位置が変わっていたら、この結果は古いので捨てる（次の tick で撮り直す）
     const fresh = decide(m, { host: reading.host, slot, now: Date.now(), rects }).key === key;
-    if (r.ok && fresh) rects.set(key, r.rect);
+    if (r.ok && fresh) { rects.set(key, r.rect); outside = r.outside; }
     else if (!r.ok && fresh) {
       m = m.failKey === key ? { ...m, fails: m.fails + 1 } : { ...m, failKey: key, fails: 1 };
       m.retryAt = Date.now() + RETRY_MS;
     }
-    log({ event: "calibrate", ok: r.ok, fresh, reason: r.reason, rect: r.rect, mark: r.mark, want: r.want, scale: r.scale, timing: r.timing, tries: r.ok ? undefined : m.fails });
+    log({ event: "calibrate", ok: r.ok, fresh, reason: r.reason, rect: r.rect, mark: r.mark, outside: r.outside, want: r.want, scale: r.scale, timing: r.timing, tries: r.ok ? undefined : m.fails });
     tick();
   }
 

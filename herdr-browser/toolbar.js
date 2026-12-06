@@ -5,6 +5,7 @@ const address = $("address");
 let current = "";
 
 hb.onState((s) => {
+  document.documentElement.style.setProperty("--radius", `${s.radius || 0}px`);
   current = s.url;
   // 入力中のアドレス欄を上書きすると、打っている文字が消えてしまうので、触っていないときだけ書き換える
   if (document.activeElement !== address) address.value = s.url;

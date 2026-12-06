@@ -101,7 +101,11 @@ async function measure({ herdrApp, file, host, slot }) {
   // 全画面でないときは窓の上にタイトルバーがあり、写真は「中身の部分」だけなので、その高さ分ずらす
   const titleBar = host.h - img.height / scale;
   const rect = { x: host.x + mark.x / scale, y: host.y + titleBar + mark.y / scale, width: mark.width / scale, height: mark.height / scale };
-  return { ok: true, rect, mark, scale, timing };
+  // 列の角が丸いとき、四角のいちばん隅の画素は丸みの外側にあり、Herdr が「角の外側の色」で塗っている。
+  // ブラウザの下の角を丸く見せるための小さな覆い（tabs.js）が、この色を使う
+  const p = ((mark.y + mark.height - 1) * img.width + mark.x) * img.channels;
+  const outside = "#" + [0, 1, 2].map((i) => img.data[p + i].toString(16).padStart(2, "0")).join("");
+  return { ok: true, rect, mark, scale, outside, timing };
 }
 
 module.exports = { measure, decodePng, findMark };

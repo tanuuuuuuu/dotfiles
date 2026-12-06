@@ -125,7 +125,8 @@ function start() {
     // （Herdr が「使用中のアプリ」のまま）ので、Herdr の全画面表示が崩れない
     const win = new BaseWindow({
       type: "panel", frame: false, show: false, hasShadow: false, acceptFirstMouse: true,
-      roundedCorners: false, backgroundColor: "#101216", width: 600, height: 800,
+      // 角を丸く見せるため、窓そのものは透明にする。丸めた角の外側には、下にある Herdr の画面がそのまま見える
+      roundedCorners: false, transparent: true, backgroundColor: "#00000000", width: 600, height: 800,
     });
     // panel は既定で「常に最前面」になるので、普通の高さに戻す。重なり順は dock.js が moveAbove で決める
     win.setAlwaysOnTop(false);
@@ -135,7 +136,7 @@ function start() {
 
     tabs = createTabs({ win, hidePane: () => pane(false), showPane: () => pane(true), onChange });
     win.on("resize", tabs.layout);
-    dock = startDock({ win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, log, onChange });
+    dock = startDock({ win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, log, onChange });
     handle(request);
   });
 }

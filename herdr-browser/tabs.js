@@ -18,16 +18,32 @@ function toUrl(text, search) {
 function createTabs({ win, hidePane, showPane, onChange }) {
   const tabs = [];
   let active = null, nextId = 1, pending = false;
+  let radius = 0;     // 角の丸み（ポイント）。Herdr のレイアウトの設定に合わせて、列の mod が知らせてくる
+  let outside = null; // 角の外側の色（Herdr が塗っている色）
 
   // ツールバーも 1 枚の WebContentsView。中身は普通の HTML なので、Node の機能は一切触れないように閉じ込め、
   // preload.js が用意した小さな窓口（window.hb）からだけ main とやり取りさせる
   const toolbar = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, "preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
-  toolbar.setBackgroundColor("#101216");
+  // 背景は透明にして、色は HTML 側（toolbar.css）で塗る。そうすると CSS で上の 2 つの角だけ丸められる
+  toolbar.setBackgroundColor("#00000000");
   toolbar.webContents.loadFile(path.join(__dirname, "toolbar.html"));
   toolbar.webContents.on("did-finish-load", () => sync());
   toolbar.webContents.on("before-input-event", onKey);
+  // 角丸の仕組み（窓は透明）:
+  //   上の 2 つの角 … ツールバーの HTML が CSS で丸める（角の外側は透明なので、下の Herdr が見える）
+  //   下の 2 つの角 … ページの表示部品は角ごとに丸められない（丸めると 4 つ全部が丸くなり、ツールバーとの境目まで丸くなる）。
+  //                   そこで、角の形にくり抜いた小さな覆い（corner.html）を左下と右下に重ねる。
+  //                   覆いの色は、Herdr が角の外側に塗っている色（dock.js が実測して知らせてくる）
+  const corner = (side) => {
+    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    view.setBackgroundColor("#00000000");
+    view.setVisible(false);
+    win.contentView.addChildView(view);
+    return { side, view, loaded: "" };
+  };
+  const corners = [corner("left"), corner("right")];
   win.contentView.addChildView(toolbar);
 
   function layout() {
@@ -37,6 +53,27 @@ function createTabs({ win, hidePane, showPane, onChange }) {
       t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
       t.view.setVisible(t === active);
     }
+    for (const c of corners) {
+      const on = radius > 0 && Boolean(outside);
+      c.view.setVisible(on);
+      if (!on) continue;
+      c.view.setBounds({ x: c.side === "left" ? 0 : width - radius, y: height - radius, width: radius, height: radius });
+      // 丸みと色は URL の # 以降で渡す（変わったときだけ読み込み直す）
+      const hash = `${c.side},${radius},${outside.slice(1)}`;
+      if (c.loaded !== hash) { c.loaded = hash; c.view.webContents.loadFile(path.join(__dirname, "corner.html"), { hash }).catch(() => {}); }
+    }
+  }
+
+  // 覆いを、後から足したページより手前に戻す（同じ部品を足し直すと、いちばん手前に移る）
+  const raiseCorners = () => { for (const c of corners) win.contentView.addChildView(c.view); };
+
+  function setCorners(r, color) {
+    const next = Math.max(0, Math.round(r || 0));
+    if (next === radius && (color || outside) === outside) return;
+    radius = next;
+    outside = color || outside;
+    layout();
+    sync();
   }
 
   // 状態が変わるたびにツールバーへ送る。1 回の操作で何度も変わることが多いので、まとめて 1 回にする
@@ -50,6 +87,7 @@ function createTabs({ win, hidePane, showPane, onChange }) {
       toolbar.webContents.send("state", {
         tabs: tabs.map((t) => ({ id: t.id, title: title(t), active: t === active, loading: t.wc.isLoading() })),
         url: wc ? shownUrl(wc.getURL()) : "",
+        radius,
         canBack: !!wc?.navigationHistory.canGoBack(),
         canForward: !!wc?.navigationHistory.canGoForward(),
       });
@@ -80,6 +118,7 @@ function createTabs({ win, hidePane, showPane, onChange }) {
     wc.on("destroyed", () => { if (!win.isDestroyed()) remove(tab); });
     tabs.push(tab);
     win.contentView.addChildView(view);
+    raiseCorners();
     if (url) wc.loadURL(url).catch(() => {}); // 読み込み失敗はページ側にエラー表示が出るので、ここでは握りつぶす
     layout();
     sync();
@@ -195,7 +234,7 @@ function createTabs({ win, hidePane, showPane, onChange }) {
   });
 
   return {
-    open, layout,
+    open, layout, setCorners,
     // URL なしで呼ばれたとき用: タブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
     ensureTab: () => { if (!tabs.length) activate(add(null)); },
     list: () => tabs.map((t) => ({ id: t.id, url: t.wc.getURL(), title: title(t), active: t === active })),

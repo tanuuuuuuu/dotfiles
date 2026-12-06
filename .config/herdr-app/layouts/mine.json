@@ -69,6 +69,17 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "browser": {
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         },
         "8": {
@@ -111,6 +122,17 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "browser": {
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         },
         "12": {
@@ -153,6 +175,17 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "browser": {
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         }
       }
@@ -406,10 +439,16 @@
                 },
                 {
                   "id": "browser",
-                  "type": "block",
-                  "content": {
-                    "mod": "browser-pane"
-                  },
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "browser-slot",
+                      "type": "block",
+                      "content": {
+                        "mod": "browser-pane"
+                      }
+                    }
+                  ],
                   "size": {
                     "px": 560
                   },
