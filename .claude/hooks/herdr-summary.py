@@ -13,9 +13,10 @@
 
 - UserPromptSubmit: 発言のたびに要約を更新する
 - SessionStart: 再開（--resume 等）したセッションに、発言を待たず要約を出す。
-  新規セッションは会話ログが空なので、TUI では仮の文言（PLACEHOLDER）を出し、
-  アプリではタブの名前を外す（Claude Code 自身が付ける題名の表示に戻る）
-- SessionEnd: アプリで、付けたタブの名前を外す（終了後に古い見出しが残らないように）
+  新規セッション（/clear 直後も含む）は会話ログが空なので、最初の発言まで
+  仮の文言（PLACEHOLDER）を出す
+- SessionEnd: アプリで、付けたタブの名前を外す（終了後に古い見出しが残らないように）。
+  /clear による終了は次のセッションがすぐ始まるので、外さずに仮の文言へ替える
 
 settings.json では async: true で登録する（要約に数秒かかるため、
 プロンプト送信を待たせない）。標準出力には何も出さない
@@ -51,8 +52,9 @@ MAX_CELLS = 36
 # 要約の材料にするユーザー発言の数と、1発言あたりの文字数上限
 RECENT_PROMPTS = 8
 PROMPT_CHARS = 200
-# まだ発言が無いセッションに出す文言（2行目が消えて行の高さが変わるのを防ぐ）
-PLACEHOLDER = "新規セッション"
+# まだ発言が無いセッションに出す文言。TUI では2行目が消えて行の高さが変わるのを防ぎ、
+# アプリでは Claude Code 自身の題名（/clear 後も前の会話のまま）が出るのを防ぐ
+PLACEHOLDER = "[No title]"
 # 保存した要約を残しておく日数（消しそびれた分を掃除する目安）
 SUMMARY_KEEP_DAYS = 7
 # 自分が起動した claude からの再帰呼び出しを止める目印
@@ -173,9 +175,9 @@ class TuiPane:
         )
 
     def clear(self):
-        self.report(PLACEHOLDER)  # 新規セッション（/clear 直後も含む）
+        self.report(PLACEHOLDER)
 
-    def end(self):
+    def end(self, restarting=False):
         pass
 
 
@@ -240,8 +242,10 @@ class AppTab:
     def previous(self):
         tab = self.tab()
         name = self.load().get("name")
-        # 切り詰められた見出しは引き継がない（そのまま維持されてしまうため）
-        return name if tab and name and tab.get("name") == name and not name.endswith("…") else ""
+        if not tab or not name or tab.get("name") != name:
+            return ""
+        # 仮の文言と、切り詰められた見出しは引き継がない（そのまま維持されてしまうため）
+        return "" if name == PLACEHOLDER or name.endswith("…") else name
 
     def report(self, summary, session_id=None):
         if self.load().get("session") != session_id:
@@ -251,14 +255,17 @@ class AppTab:
             self.rename(tab, summary)
 
     def clear(self):
-        """このフックが付けた名前を外す（Claude Code 自身の題名の表示に戻る）。"""
+        """まだ発言が無いセッションの仮の名前にする。"""
+        tab = self.tab()
+        if tab and self.ours(tab):
+            self.rename(tab, PLACEHOLDER)
+
+    def end(self, restarting=False):
+        """このフックが付けた名前を外す。restarting（/clear）のときは仮の名前に替える。"""
+        self.save(session=None)
         tab = self.tab()
         if tab and self.load().get("name") and tab.get("name") == self.load()["name"]:
-            self.rename(tab, "")
-
-    def end(self):
-        self.save(session=None)
-        self.clear()
+            self.rename(tab, PLACEHOLDER if restarting else "")
 
 
 def target():
@@ -403,7 +410,7 @@ def main():
 
     if hook_input.get("hook_event_name") == "SessionEnd":
         forget_summary(session_id)
-        out.end()
+        out.end(restarting=hook_input.get("reason") == "clear")
         return
     # 人が名前を付けたタブには見出しを出さない。要約は Claude Code 本体のセッション名に使うので続ける
     shown = out.start(session_id)
