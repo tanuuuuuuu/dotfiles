@@ -5,18 +5,26 @@
 // 「まとめて送信」を押すと、選んだ箇所の引用とコメントを 1 通にして、そのターミナルのエージェントに送る。
 //
 //   会話の中身: transcript.py が Claude Code の記録から取り出す（開いたときのターミナルのセッション）
-//   送る文章  : compose.js が組み立てる（引用 → コメント、を空行で区切る）
+//   差し込む位置: split.js が、選んだ箇所のすぐ下（段落や項目の切れ目）を決める
+//   送る文章  : compose.js が組み立てる（引用 → コメント → 画像の場所、を空行で区切る）
 //   送り方    : hc send（ターミナルに貼って Enter を押す）
 //
-// 書きかけのコメントはセッションごとに覚えておくので、閉じても消えない。送ったら消える。
-import { View, div } from "gpui-kit";
-import { v_flex, h_flex, TextView, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, appHome, exec, hc, focused, props, closeOverlay, checking, nextCommand } from "herdr";
+// コメント欄: Enter で追加、Shift+Enter で改行。画像は、貼り付け・ドロップ・「画像」ボタンで足せる。
+// 付けたコメントは、押すと書き直せる。書きかけはセッションごとに覚えておくので、閉じても消えない。送ったら消える。
+import { View, div, image, svg } from "gpui-kit";
+import { v_flex, h_flex, TextView, TextareaState, Textarea, ScrollHandle } from "gpui-base";
+import { theme, appHome, exec, hc, focused, props, closeOverlay, checking, nextCommand, pickFiles, notify } from "herdr";
 import { compose } from "./compose.js";
+import { cuts, slot, pieces } from "./split.js";
 
 const SCRIPT = () => `${appHome()}/mods/annotate/transcript.py`;
+// 画像の置き場。アプリのフォルダの中に写しを置く（画面に出せるのはアプリのフォルダの中の画像だけ。
+// 元の場所のファイルが消えても、送った先のエージェントが読める）
+const IMAGES = "annotate-images";
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
 const PAGE = 80;        // 最初に読む発言の数。「前を読む」でこの数ずつ増やす
 const TEXT_W = 820;     // 文章の幅の上限。広げすぎると 1 行が長くなって読みにくい
+const BOX_W = 560;      // コメント欄の幅
 const store = (session) => `comments:${session}`;
 
 export default class Annotate extends View {
@@ -28,14 +36,25 @@ export default class Annotate extends View {
     this.items = [];      // 画面に出す発言
     this.total = 0;       // 記録にある発言の数
     this.session = null;
-    this.comments = [];   // 付けたコメント
-    this.pending = null;  // いま選んでいる箇所（コメントを書く前）
+    this.comments = [];   // 付けたコメント { item, start, end, quote, text, images }
+    this.pending = null;  // いま選んでいる箇所 { item, start, end, quote }（コメントを書いている最中）
+    this.editing = null;  // 書き直している最中の、元のコメント
+    this.images = [];     // 書いている最中のコメントに付けた画像（IMAGES の中のファイル名）
     this.loaded = false;
     this.error = null;
     this.sending = false;
     this.scroll = ScrollHandle.new();
-    this.input = InputState.new({ placeholder: "この箇所へのコメント（Enter で追加）" });
-    this.input.on("submit", (_e, cx) => this.add(cx));
+    this.pressed = false; // コメント欄の外でマウスを押している最中
+    this.picked = false;  // その押下の間に、ドラッグで箇所を選んだ
+    this.input = TextareaState.new({ placeholder: "コメント（Enter で追加、Shift+Enter で改行）", rows: 1 });
+    this.input.set_auto_grow(1, 8);
+    // Enter: 追加。Shift+Enter: 改行（欄がそのまま改行を入れる）。Cmd+Enter: 追加して、まとめて送信
+    this.input.on("submit", (e, cx) => {
+      if (e.shift) return;
+      if (e.secondary) this.send(cx); else this.add(cx, true);
+    });
+    // 文字ではないものが貼られた（スクリーンショットなど）: 画像として付ける
+    this.input.on("paste_other", (_e, cx) => this.paste(cx));
     this.toBottom = false; // 開いた直後、いちばん新しい発言の位置まで送っている最中
     if (checking()) return;
     this.load(cx, true);
@@ -96,27 +115,67 @@ export default class Annotate extends View {
 
   // 文章の中でドラッグし終えたとき。選択が外れたとき（null）は何もしない:
   // コメント欄に移ると選択の見た目は消えるが、選んだ箇所は覚えておきたい。
+  // base は、その文章の部品が発言全体の何文字目から始まるか（発言は差し込み位置で分けて描いている）。
   // 選んだ箇所が元の文章のどこに当たるか分からない場合（range が無い）も、引用の文字だけでコメントできる。
   // そのときは文章の中に印を付けられないので、start / end は null にしておく
-  select(item, selection, cx) {
+  select(item, selection, base, cx) {
     if (!selection?.text?.trim()) return;
-    const { start = null, end = null } = selection.range ?? {};
-    this.pending = { item: item.id, start, end, quote: selection.text };
-    this.input.set_value("");
+    const range = selection.range;
+    this.open({
+      item: item.id, quote: selection.text,
+      start: range ? base + range.start : null, end: range ? base + range.end : null,
+    }, null, cx);
+    this.picked = true;
+  }
+
+  // コメント欄を開く。comment を渡すと、そのコメントの書き直しになる
+  open(place, comment, cx) {
+    this.pending = place;
+    this.editing = comment;
+    this.images = [...(comment?.images ?? [])];
+    this.input.set_value(comment?.text ?? "");
     this.input.focus();
     cx.notify();
   }
 
-  add(cx) {
-    const text = this.input.value().trim();
-    if (!this.pending || !text) return;
-    this.comments.push({ ...this.pending, text });
+  edit(comment, cx) {
+    const { item, start, end, quote } = comment;
+    this.open({ item, start, end, quote }, comment, cx);
+  }
+
+  // コメント欄の外でマウスを離したとき。ドラッグで選び直したのでなければ、書きかけをやめる
+  release(cx) {
+    if (this.pressed && !this.picked && this.pending) this.cancel(cx);
+    this.pressed = false;
+  }
+
+  // 書いた文字。Enter で追加したときは、欄が先に入れた改行（カーソルの直前）を取り除く
+  typed(byEnter) {
+    let value = this.input.value();
+    if (byEnter) {
+      const at = this.input.selected_range().start;
+      if (value[at - 1] === "\n") value = value.slice(0, at - 1) + value.slice(at);
+    }
+    return value.trim();
+  }
+
+  // 書いているコメントを確定する。文字も画像も無ければ何もしない
+  add(cx, byEnter) {
+    const text = this.typed(byEnter);
+    if (!this.pending || (!text && !this.images.length)) return false;
+    const comment = { ...this.pending, text, images: [...this.images] };
+    // 書き直しのときは、元のコメントと同じ場所に置き換える
+    if (this.editing) this.comments = this.comments.map((c) => (c === this.editing ? comment : c));
+    else this.comments.push(comment);
     this.save();
     this.cancel(cx);
+    return true;
   }
 
   cancel(cx) {
     this.pending = null;
+    this.editing = null;
+    this.images = [];
     this.input.set_value("");
     this.input.blur();
     cx.notify();
@@ -134,9 +193,54 @@ export default class Annotate extends View {
     cx.notify();
   }
 
+  // 画像を置き場に写して、書いているコメントに付ける
+  attach(paths, cx) {
+    cx.spawn(async (cx) => {
+      const dir = `${appHome()}/${IMAGES}`;
+      await exec("mkdir", ["-p", dir]);
+      let n = 0;
+      for (const path of paths.filter((p) => IMAGE_FILE.test(p))) {
+        const name = `${Date.now()}-${n++}${path.slice(path.lastIndexOf(".")).toLowerCase()}`;
+        const r = await exec("cp", [path, `${dir}/${name}`]).catch(() => null);
+        if (r?.code === 0) this.images.push(name);
+      }
+      if (!n) notify({ title: "画像ではありません", body: "png・jpg などの画像を選んでください", level: "warning", timeout: 4000 });
+      cx.notify();
+    });
+  }
+
+  // クリップボードの画像を置き場に書き出して付ける（スクリーンショットを貼る場合）
+  paste(cx) {
+    cx.spawn(async (cx) => {
+      const dir = `${appHome()}/${IMAGES}`, name = `${Date.now()}.png`, file = `${dir}/${name}`;
+      await exec("mkdir", ["-p", dir]);
+      await exec("osascript", [
+        "-e", `set f to open for access POSIX file "${file}" with write permission`,
+        "-e", "write (the clipboard as «class PNGf») to f",
+        "-e", "close access f",
+      ]).catch(() => null);
+      const saved = await exec("test", ["-s", file]).then((r) => r.code === 0, () => false);
+      if (saved) { this.images.push(name); cx.notify(); return; }
+      await exec("rm", ["-f", file]).catch(() => null); // 中身の無いファイルが残ったときの後始末
+      // 画像そのものではなく、ファイルがコピーされている場合（Finder でのコピーなど）
+      const copied = await exec("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"]).catch(() => null);
+      if (copied?.code === 0 && copied.stdout.trim()) this.attach([copied.stdout.trim()], cx);
+      else notify({ title: "画像を貼れませんでした", body: "クリップボードに画像がありません", level: "warning", timeout: 4000 });
+    });
+  }
+
+  pick(cx) {
+    cx.spawn(async (cx) => {
+      const paths = await pickFiles({ prompt: "付ける", multiple: true }).catch(() => null);
+      if (paths?.length) this.attach(paths, cx);
+      this.input.focus();
+    });
+  }
+
   send(cx) {
+    this.add(cx); // 書きかけのコメントがあれば、それも含めて送る
     if (!this.comments.length || this.sending) return;
-    const text = compose(this.comments, this.items.map((i) => i.id));
+    const text = compose(this.comments, this.items.map((i) => i.id), (name) => `${appHome()}/${IMAGES}/${name}`);
     this.sending = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -157,50 +261,101 @@ export default class Annotate extends View {
   }
 
   button(t, id, label, on, strong) {
-    return div().id(id).px(12).h(28).flex().items_center().rounded(6).text_size(12).cursor_pointer()
+    return div().id(id).px(12).h(28).flex_none().flex().items_center().rounded(6).text_size(12).cursor_pointer()
       .when(strong, (e) => e.bg(t.solid).text_color(t.solid_foreground).font_semibold())
       .when(!strong, (e) => e.border(1).border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => on(cx)).child(label);
   }
 
-  // 付けたコメント 1 件。左の線の色は、文章の中の印と同じ
+  // 付けた画像の小さな並び。onRemove を渡すと、各画像に × が付く
+  thumbs(t, names, key, onRemove) {
+    return h_flex().gap(6).flex_wrap().children(names.map((name, n) =>
+      div().id(`${key}-image-${n}`).relative().w(52).h(52).flex_none().rounded(6).overflow_hidden().border(1).border_color(t.border)
+        .child(image(`${IMAGES}/${name}`).w(52).h(52))
+        .when(Boolean(onRemove), (e) => e.child(
+          div().id(`${key}-image-x-${n}`).absolute().top(2).right(2).w(16).h(16).flex().items_center().justify_center()
+            .rounded(8).bg(t.background).text_size(11).text_color(t.muted).cursor_pointer()
+            .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => onRemove(name, cx)).child("×")))));
+  }
+
+  // 札の見出しに置く小さな印のボタン
+  icon(t, id, name, label, on) {
+    return div().id(id).w(22).h(22).flex_none().flex().items_center().justify_center().rounded(4)
+      .accessibility_label(label).text_color(t.muted).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); on(cx); })
+      .child(svg(`mods/annotate/${name}.svg`).size(13));
+  }
+
+  // 付けたコメント 1 件。選んだ箇所のすぐ下に、見出しつきの枠として出す（本人が 4 案から選んだ形）。
+  // 見出しに「書き直す」「消す」の印。枠のどこを押しても書き直せる。
+  // どこへのコメントかは上の印（青の塗り）で分かるので、引用は繰り返さない
+  // （印を付けられなかった選択のときだけ、引用を添える）
   card(t, comment, n) {
-    return h_flex().id(`comment-${n}`).w(TEXT_W).gap(10).px(10).py(7).rounded(6).bg(t.raised)
-      .child(div().w(3).h_full().flex_none().rounded(2).bg(t.ansi3))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(11).text_color(t.dim).truncate().child(comment.quote.replace(/\s+/g, " ")))
-        .child(div().text_size(13).text_color(t.foreground).child(comment.text)))
-      .child(div().id(`comment-x-${n}`).px(6).text_size(13).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.remove(comment, cx)).child("×"));
+    return v_flex().id(`comment-${n}`).w(BOX_W).rounded(8).border(1).border_color(t.accent + "73").bg(t.background)
+      .overflow_hidden().cursor_pointer()
+      // 外側の「押したら書きかけをやめる」に伝えない（伝えると、開いた直後に閉じてしまう）
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.edit(comment, cx))
+      .child(h_flex().items_center().gap(6).pl(10).pr(5).h(30).border_b(1).border_color(t.border).text_color(t.accent)
+        .child(svg("mods/annotate/comment.svg").size(13))
+        .child(div().flex_1().text_size(11).font_semibold().child("コメント"))
+        .child(this.icon(t, `comment-edit-${n}`, "edit", "書き直す", (cx) => this.edit(comment, cx)))
+        .child(this.icon(t, `comment-x-${n}`, "close", "消す", (cx) => this.remove(comment, cx))))
+      .child(v_flex().px(10).py(8).gap(6)
+        .when(comment.start === null, (e) => e
+          .child(div().text_size(11).text_color(t.dim).truncate().child(comment.quote.replace(/\s+/g, " "))))
+        .when(Boolean(comment.text), (e) => e.child(v_flex().gap(2)
+          .children(comment.text.split("\n").map((line) => div().text_size(13).text_color(t.foreground).child(line || " ")))))
+        .when(Boolean(comment.images?.length), (e) => e.child(this.thumbs(t, comment.images, `comment-${n}`))));
   }
 
-  // 選んだ箇所の下に出すコメント欄
+  // 選んだ箇所のすぐ下に出すコメント欄。外側を押すと閉じる（release）ので、ここでの押下は外へ伝えない
   box(t) {
-    return v_flex().w(TEXT_W).gap(6).px(10).py(8).rounded(6).border(1).border_color(t.accent).bg(t.background)
-      .child(div().text_size(11).text_color(t.dim).truncate().child(this.pending.quote.replace(/\s+/g, " ")))
-      .child(h_flex().gap(8).items_center()
-        .child(div().id("comment-input").flex_1().min_w(0).h(30).px(8).flex().items_center().rounded(6)
-          .border(1).border_color(t.input).text_size(13).cursor_text().child(Input.new(this.input).w_full()))
-        .child(this.button(t, "comment-cancel", "やめる", (cx) => this.cancel(cx)))
-        .child(this.button(t, "comment-add", "追加", (cx) => this.add(cx), true)));
+    return v_flex().id("comment-box").w(BOX_W).gap(6).p(5).rounded(8).border(1).border_color(t.accent).bg(t.background)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+      .on_drop((e, cx) => this.attach(e.paths, cx))
+      .when(this.pending.start === null, (e) => e
+        .child(div().px(8).pt(3).text_size(11).text_color(t.dim).truncate().child(this.pending.quote.replace(/\s+/g, " "))))
+      .child(h_flex().gap(6).items_end()
+        .child(div().id("comment-input").flex_1().min_w(0).px(8).py(5).text_size(13).cursor_text()
+          .child(Textarea.new(this.input).w_full()))
+        .child(this.button(t, "comment-image", "画像", (cx) => this.pick(cx)))
+        .child(this.button(t, "comment-add", this.editing ? "保存" : "追加", (cx) => this.add(cx), true)))
+      .when(this.images.length > 0, (e) => e.child(div().px(8).pb(3).child(
+        this.thumbs(t, this.images, "draft", (name, cx) => { this.images = this.images.filter((i) => i !== name); cx.notify(); }))));
   }
 
-  item(t, item) {
+  item(t, item, n) {
     if (item.role === "user") {
-      // 自分の発言は、会話のどのあたりかを知る目印として薄く出す（コメントは付けない）
-      return div().w(TEXT_W).px(10).py(6).rounded(6).bg(t.raised).text_size(12).text_color(t.muted)
-        .child(`› ${item.text}`);
+      // 自分の発言は、会話のどのあたりかを知る目印として薄く出す（コメントは付けない）。
+      // 「自分の発言 → それへの返答すべて」を 1 組として、組の頭にだけ区切りの線を引く
+      const said = div().w(TEXT_W).px(10).py(6).rounded(6).bg(t.raised).text_size(12).text_color(t.muted).child(`› ${item.text}`);
+      return n === 0 ? said : v_flex().w_full().pt(22).mt(8).border_t(1).border_color(t.border).child(said);
     }
-    const mine = this.comments.filter((c) => c.item === item.id);
-    let text = TextView.markdown(`text-${item.id}`, item.text).selectable(true)
-      .on_selection_change((selection, cx) => this.select(item, selection, cx));
-    for (const c of mine) if (c.start !== null) text = text.highlight_range(c.start, c.end, t.ansi3 + "40");
+    // 書き直している最中のコメントは、札の代わりにコメント欄で出す
+    const mine = this.comments.filter((c) => c.item === item.id && c !== this.editing);
     const pending = this.pending?.item === item.id ? this.pending : null;
-    if (pending && pending.start !== null) text = text.highlight_range(pending.start, pending.end, t.accent + "55");
-    return v_flex().gap(8)
-      .child(div().w(TEXT_W).text_size(13).text_color(t.foreground).child(text))
-      .children(mine.map((c) => this.card(t, c, this.comments.indexOf(c))))
-      .when(Boolean(pending), (e) => e.child(this.box(t)));
+    const marks = pending ? [...mine, pending] : mine;
+    // 発言を、コメントやコメント欄を差し込む位置で分けて描く（split.js）
+    const cutList = cuts(item.text);
+    const below = (c) => slot(item.text, c.end, cutList);
+    const rows = [];
+    for (const part of pieces(item.text, marks.map((c) => c.end))) {
+      let text = TextView.markdown(`text-${item.id}-${part.from}`, item.text.slice(part.from, part.to)).selectable(true)
+        .on_selection_change((selection, cx) => this.select(item, selection, part.from, cx));
+      for (const c of marks) {
+        if (c.start === null) continue;
+        const from = Math.max(c.start, part.from), to = Math.min(c.end, part.to);
+        if (from < to) text = text.highlight_range(from - part.from, to - part.from, t.accent + (c === pending ? "66" : "38"));
+      }
+      rows.push(div().w(TEXT_W).text_size(13).text_color(t.foreground).child(text));
+      for (const c of mine) if (below(c) === part.to) rows.push(this.card(t, c, this.comments.indexOf(c)));
+      if (pending && below(pending) === part.to) rows.push(this.box(t));
+    }
+    return v_flex().w_full().items_start().gap(8).children(rows);
   }
 
   message(t, title, body) {
@@ -211,7 +366,9 @@ export default class Annotate extends View {
 
   render(_cx) {
     const t = theme();
-    const root = v_flex().id("annotate").size_full().min_h(0).bg(t.popover).text_color(t.foreground);
+    const root = v_flex().id("annotate").size_full().min_h(0).bg(t.popover).text_color(t.foreground)
+      .on_mouse_down("left", () => { this.pressed = true; this.picked = false; })
+      .on_mouse_up("left", (_e, cx) => this.release(cx));
     if (!this.loaded) return root;
     if (!this.items.length) {
       return root.child(this.message(t, this.error ? "会話を読めませんでした" : "会話がまだありません",
@@ -222,7 +379,7 @@ export default class Annotate extends View {
     return root
       .child(h_flex().flex_none().items_center().gap(12).px(20).h(48).border_b(1).border_color(t.border)
         .child(div().text_size(15).font_semibold().child("コメントを付ける"))
-        .child(div().text_size(12).text_color(t.muted).child("文章をドラッグで選ぶと、その箇所にコメントを書けます"))
+        .child(div().text_size(12).text_color(t.muted).child("文章をドラッグで選ぶと、すぐ下にコメント欄が出ます"))
         .child(div().flex_1())
         .child(this.button(t, "reload", "読み直す", (cx) => this.load(cx, false))))
       // 上から順に: 「前を読む」、発言…、下の余白。scroll_to_item はこの並びの番号で位置を決める
@@ -233,7 +390,7 @@ export default class Annotate extends View {
           ? this.button(t, "more", `前の発言を読む（残り ${this.total - this.items.length}）`,
             (cx) => { this.limit += PAGE; this.load(cx, false); })
           : div().h(1))
-        .children(this.items.map((i) => this.item(t, i)))
+        .children(this.items.map((i, n) => this.item(t, i, n)))
         .child(div().h(8)))
       .child(h_flex().flex_none().items_center().gap(10).px(20).h(52).border_t(1).border_color(t.border)
         .child(div().text_size(12).text_color(this.error ? t.blocked : t.muted)

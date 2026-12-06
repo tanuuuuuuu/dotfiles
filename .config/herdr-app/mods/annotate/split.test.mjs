@@ -1,0 +1,61 @@
+// 実行: node --test .config/herdr-app/mods/annotate/split.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cuts, slot, pieces } from "./split.js";
+
+const TEXT = [
+  "最初の段落。",           // 0
+  "",
+  "- 項目 A",
+  "- 項目 B",
+  "  続きの行",
+  "",
+  "```",
+  "code",
+  "",
+  "more",
+  "```",
+  "",
+  "| 表 | 見出し |",
+  "| --- | --- |",
+  "| 1 | 2 |",
+  "",
+  "最後の段落。",
+].join("\n");
+
+const starts = (text) => cuts(text).map((at) => text.slice(at).split("\n")[0]);
+
+test("段落・リストの項目・コード・表の頭で切れる", () => {
+  assert.deepEqual(starts(TEXT), ["- 項目 A", "- 項目 B", "```", "| 表 | 見出し |", "最後の段落。"]);
+});
+
+test("コードの囲みの中の空行では切らない", () => {
+  assert.ok(!starts(TEXT).includes("more"));
+});
+
+test("字下げされた続きの行では切らない", () => {
+  assert.ok(!starts(TEXT).includes("  続きの行"));
+});
+
+test("差し込む位置は、選択を含むかたまりの終わり", () => {
+  const end = TEXT.indexOf("最初") + 2;            // 最初の段落の中
+  assert.equal(TEXT.slice(slot(TEXT, end)).split("\n")[0], "- 項目 A");
+  const inB = TEXT.indexOf("続きの行") + 2;         // 項目 B の続きの行の中
+  assert.equal(TEXT.slice(slot(TEXT, inB)).split("\n")[0], "```");
+});
+
+test("最後のかたまりの中の選択と、位置が分からない選択は、文章の最後に差し込む", () => {
+  assert.equal(slot(TEXT, TEXT.length - 2), TEXT.length);
+  assert.equal(slot(TEXT, null), TEXT.length);
+});
+
+test("文章を差し込む位置で分ける。つなげると元の文章に戻る", () => {
+  const ends = [TEXT.indexOf("最初") + 2, TEXT.indexOf("項目 A") + 3, null];
+  const got = pieces(TEXT, ends);
+  assert.equal(got.map((p) => TEXT.slice(p.from, p.to)).join(""), TEXT);
+  assert.deepEqual(got.map((p) => TEXT.slice(p.from, p.to).split("\n")[0]), ["最初の段落。", "- 項目 A", "- 項目 B"]);
+});
+
+test("差し込むものが無ければ、文章は 1 つのまま", () => {
+  assert.deepEqual(pieces(TEXT, []), [{ from: 0, to: TEXT.length }]);
+});

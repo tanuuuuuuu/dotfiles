@@ -32,3 +32,14 @@ test("送る文章は「引用 → コメント」を空行で区切る", () => 
   const comments = [c("m2", 0, "弱点は自己申告", " ここは許容する "), c("m1", 0, "棒の色", "緑に固定でいい")];
   assert.equal(compose(comments, ["m1", "m2"]), "> 棒の色\n緑に固定でいい\n\n> 弱点は自己申告\nここは許容する");
 });
+
+test("改行のあるコメントはそのまま、画像は場所を 1 行ずつ添える", () => {
+  const comments = [{ ...c("m1", 0, "棒の色", "1 行目\n2 行目"), images: ["a.png", "b.jpg"] }];
+  assert.equal(compose(comments, ["m1"], (name) => `/img/${name}`),
+    "> 棒の色\n1 行目\n2 行目\n画像: /img/a.png\n画像: /img/b.jpg");
+});
+
+test("画像だけのコメントは、引用のすぐ下に画像の場所が来る", () => {
+  const comments = [{ ...c("m1", 0, "ここ", ""), images: ["a.png"] }];
+  assert.equal(compose(comments, ["m1"], (name) => `/img/${name}`), "> ここ\n画像: /img/a.png");
+});

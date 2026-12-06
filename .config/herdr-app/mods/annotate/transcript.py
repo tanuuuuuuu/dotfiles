@@ -24,6 +24,7 @@ from pathlib import Path
 
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+PASTED = re.compile(r"</?pasted_content[^>]*>\n?")
 
 
 def find_log(terminal, cwd):
@@ -61,9 +62,13 @@ def items_of(entry):
         return []
     out = []
     for n, text in enumerate(texts):
+        if kind == "user":
+            # 貼り付けた文章は <pasted_content> で囲まれて残る（この画面から送ったコメントもそう）。囲みだけ外して出す
+            text = PASTED.sub("", text)
         text = text.strip()
-        # <command-name> などタグで始まるユーザー側の行は、コマンド実行や通知の記録なので出さない
-        if not text or (kind == "user" and text.startswith(("<", "["))):
+        # <command-name> などタグで始まるユーザー側の行は、コマンド実行や通知の記録なので出さない。
+        # 中断の記録（[Request interrupted ...]）も出さない
+        if not text or (kind == "user" and text.startswith(("<", "[Request interrupted"))):
             continue
         out.append({"id": f"{entry.get('uuid', '')}:{n}", "role": kind, "text": text})
     return out
