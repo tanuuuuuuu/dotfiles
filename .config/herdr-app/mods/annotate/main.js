@@ -9,7 +9,7 @@
 //   送る文章  : compose.js が組み立てる（引用 → コメント → 画像の場所、を空行で区切る）
 //   送り方    : hc send（ターミナルに貼って Enter を押す）
 //
-// コメント欄: Enter で追加、Shift+Enter で改行。画像は、貼り付け・ドロップ・「画像」ボタンで足せる。
+// コメント欄: Enter で追加、Shift+Enter で改行。画像は、欄の中の点線の置き場にドロップするか、置き場を押して選ぶ（貼り付けでも付く）。
 // 付けたコメントは、押すと書き直せる。書きかけはセッションごとに覚えておくので、閉じても消えない。送ったら消える。
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea, ScrollHandle } from "gpui-base";
@@ -25,6 +25,7 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
 const PAGE = 80;        // 最初に読む発言の数。「前を読む」でこの数ずつ増やす
 const TEXT_W = 820;     // 文章の幅の上限。広げすぎると 1 行が長くなって読みにくい
 const BOX_W = 560;      // コメント欄の幅
+const THUMB = 64;       // 付けた画像の表示の大きさ
 const store = (session) => `comments:${session}`;
 
 export default class Annotate extends View {
@@ -209,6 +210,11 @@ export default class Annotate extends View {
     });
   }
 
+  // 付けた画像を大きく見る（macOS のクイックルック。スペースか Esc で閉じる）
+  preview(name) {
+    exec("sh", ["-c", 'qlmanage -p "$1" >/dev/null 2>&1 &', "sh", `${appHome()}/${IMAGES}/${name}`]).catch(() => null);
+  }
+
   // クリップボードの画像を置き場に書き出して付ける（スクリーンショットを貼る場合）
   paste(cx) {
     cx.spawn(async (cx) => {
@@ -267,15 +273,38 @@ export default class Annotate extends View {
       .on_click((_e, cx) => on(cx)).child(label);
   }
 
-  // 付けた画像の小さな並び。onRemove を渡すと、各画像に × が付く
-  thumbs(t, names, key, onRemove) {
-    return h_flex().gap(6).flex_wrap().children(names.map((name, n) =>
-      div().id(`${key}-image-${n}`).relative().w(52).h(52).flex_none().rounded(6).overflow_hidden().border(1).border_color(t.border)
-        .child(image(`${IMAGES}/${name}`).w(52).h(52))
-        .when(Boolean(onRemove), (e) => e.child(
-          div().id(`${key}-image-x-${n}`).absolute().top(2).right(2).w(16).h(16).flex().items_center().justify_center()
-            .rounded(8).bg(t.background).text_size(11).text_color(t.muted).cursor_pointer()
-            .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => onRemove(name, cx)).child("×")))));
+  // 付けた画像 1 枚。押すと大きく見られる。onRemove を渡すと × が付く
+  thumb(t, name, key, onRemove) {
+    return div().id(`${key}-image`).relative().w(THUMB).h(THUMB).flex_none().rounded(6).overflow_hidden()
+      .border(1).border_color(t.border).cursor_pointer().hover((s) => s.border_color(t.accent))
+      .tooltip("押すと大きく表示")
+      .on_click((_e, cx) => { cx.stop_propagation(); this.preview(name); })
+      .child(image(`${IMAGES}/${name}`).w(THUMB).h(THUMB))
+      .when(Boolean(onRemove), (e) => e.child(
+        div().id(`${key}-image-x`).absolute().top(2).right(2).w(16).h(16).flex().items_center().justify_center()
+          .rounded(8).bg(t.background).text_size(11).text_color(t.muted).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); onRemove(name, cx); }).child("×")));
+  }
+
+  // 付けた画像の並び（札の中）
+  thumbs(t, names, key) {
+    return h_flex().gap(6).flex_wrap().children(names.map((name, n) => this.thumb(t, name, `${key}-${n}`)));
+  }
+
+  // 入力欄の中の、画像の置き場。点線の枠が「ここに落とせる」ことを示す。押すとファイルを選べる。
+  // 付けた画像は、その左に並ぶ。落とす先は入力欄のどこでもよい（box の on_drop が受け取る）
+  dropzone(t) {
+    const drop = (name, cx) => { this.images = this.images.filter((i) => i !== name); cx.notify(); };
+    return h_flex().gap(6).flex_wrap().items_center()
+      .children(this.images.map((name, n) => this.thumb(t, name, `draft-${n}`, drop)))
+      .child(h_flex().id("comment-drop").flex_1().min_w(200).h(this.images.length ? THUMB : 40).gap(7)
+        .items_center().justify_center().rounded(6).border(1).border_dashed().border_color(t.input)
+        .text_size(11.5).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.border_color(t.accent).text_color(t.muted))
+        .accessibility_label("画像を付ける").on_click((_e, cx) => this.pick(cx))
+        .child(svg("mods/annotate/image.svg").size(14))
+        .child("画像をここにドロップ、または押して選ぶ"));
   }
 
   // 札の見出しに置く小さな印のボタン
@@ -322,10 +351,8 @@ export default class Annotate extends View {
       .child(h_flex().gap(6).items_end()
         .child(div().id("comment-input").flex_1().min_w(0).px(8).py(5).text_size(13).cursor_text()
           .child(Textarea.new(this.input).w_full()))
-        .child(this.button(t, "comment-image", "画像", (cx) => this.pick(cx)))
         .child(this.button(t, "comment-add", this.editing ? "保存" : "追加", (cx) => this.add(cx), true)))
-      .when(this.images.length > 0, (e) => e.child(div().px(8).pb(3).child(
-        this.thumbs(t, this.images, "draft", (name, cx) => { this.images = this.images.filter((i) => i !== name); cx.notify(); }))));
+      .child(this.dropzone(t));
   }
 
   item(t, item, n) {
