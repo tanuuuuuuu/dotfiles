@@ -86,6 +86,11 @@
         "hooks": [
           {
             "type": "command",
+            "command": "python3 ~/.claude/hooks/herdr-summary.py title",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "python3 ~/.claude/hooks/herdr-summary.py",
             "timeout": 60,
             "async": true

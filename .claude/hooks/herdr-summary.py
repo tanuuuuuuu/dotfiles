@@ -21,8 +21,17 @@ settings.json では async: true で登録する（要約に数秒かかるた�
 プロンプト送信を待たせない）。標準出力には何も出さない
 （これらのフックの標準出力は会話コンテキストに注入されるため）。
 
-Claude Code にはフックから題名を変える口（hookSpecificOutput.sessionTitle）もあるが、
-非同期のフックが返しても反映されないので使っていない。
+Claude Code 本体のセッション名（/rename で付く名前。claude agents の一覧にも出る）:
+
+バックグラウンドのセッションは /clear しても前の会話の名前を引き継ぐので、
+このフックが付け直す。フックから名前を変える口（hookSpecificOutput.sessionTitle）は
+同期のフックが返したときしか効かないため、引数 title を付けた同期の呼び出しを
+UserPromptSubmit にもう1つ登録している。こちらは要約を待たず、非同期の側が
+保存しておいた要約を返すだけ。そのため名前は発言1つ分遅れて付く:
+
+- セッション最初の発言: 要約がまだ無いので、発言の冒頭を仮の名前にする
+- 2つ目以降の発言: 前の発言までの要約を名前にする
+- 人が付けた名前（/rename、/clear <名前>）は変えない
 """
 
 import json
@@ -31,6 +40,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
@@ -43,6 +53,8 @@ RECENT_PROMPTS = 8
 PROMPT_CHARS = 200
 # まだ発言が無いセッションに出す文言（2行目が消えて行の高さが変わるのを防ぐ）
 PLACEHOLDER = "新規セッション"
+# 保存した要約を残しておく日数（消しそびれた分を掃除する目安）
+SUMMARY_KEEP_DAYS = 7
 # 自分が起動した claude からの再帰呼び出しを止める目印
 GUARD_ENV = "HERDR_SUMMARY_HOOK"
 
@@ -67,6 +79,42 @@ SHORTEN_PROMPT = (
     "指定された文字数以上を削った体言止め1行を出力する。"
     "見出し本文だけを出力し、引用符・句点・説明・前置きは付けない。"
 )
+
+
+def state_dir():
+    """このフックが状態を覚えておくフォルダ。"""
+    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    return state_home / "herdr-summary"
+
+
+def summary_path(session_id):
+    """セッションの最新の要約を置くファイル（同期の title 呼び出しに渡すため）。"""
+    return state_dir() / f"session-{session_id}.txt"
+
+
+def load_summary(session_id):
+    try:
+        return summary_path(session_id).read_text().strip()
+    except OSError:
+        return ""
+
+
+def save_summary(session_id, summary):
+    path = summary_path(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(summary)
+
+
+def forget_summary(session_id):
+    """終了したセッションの要約を消す。
+
+    要約の途中で終了したセッションの分は、消した後に書かれて残るので、古いものも一緒に掃除する。
+    """
+    summary_path(session_id).unlink(missing_ok=True)
+    limit = time.time() - SUMMARY_KEEP_DAYS * 24 * 60 * 60
+    for path in state_dir().glob("session-*.txt"):
+        if path.stat().st_mtime < limit:
+            path.unlink(missing_ok=True)
 
 
 def cell_width(text):
@@ -95,6 +143,7 @@ class TuiPane:
         self.pane_id = pane_id
 
     def start(self, session_id):
+        """このセッションの見出しをペインに出してよいか。"""
         return True
 
     def previous(self):
@@ -141,8 +190,7 @@ class AppTab:
 
     def __init__(self, terminal):
         self.terminal = terminal
-        state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-        self.path = state_home / "herdr-summary" / f"{terminal}.json"
+        self.path = state_dir() / f"{terminal}.json"
 
     def load(self):
         try:
@@ -184,7 +232,7 @@ class AppTab:
         self.save(name=name or None)
 
     def start(self, session_id):
-        """このセッションの見出しを作り始めてよいか。人が名前を付けたタブなら、要約そのものをやめる。"""
+        """このセッションの見出しをタブに出してよいか。人が名前を付けたタブには出さない。"""
         self.save(session=session_id)
         tab = self.tab()
         return tab is not None and self.ours(tab)
@@ -305,6 +353,33 @@ def summarize(text, system_prompt=SYSTEM_PROMPT):
     return lines[0].strip() if lines else ""
 
 
+def title_source(transcript_path):
+    """Claude Code 本体のセッション名を誰が付けたか（user・hook・carried など）。分からなければ空文字。
+
+    Claude Code が会話ログの隣に置く <セッションID>/custom-title.json から読む。
+    """
+    try:
+        path = Path(transcript_path).with_suffix("") / "custom-title.json"
+        return json.loads(path.read_text()).get("by") or ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def session_title(hook_input):
+    """Claude Code 本体のセッション名にする文字列。変えないときは空文字。"""
+    current = (hook_input.get("session_title") or "").strip()
+    source = title_source(hook_input.get("transcript_path") or "") if current else ""
+    # 変えてよいのは、名前が無いとき・このフックが付けた名前（hook）・
+    # /clear で前の会話から引き継がれた名前（carried）だけ。それ以外は人が付けた名前
+    if current and source not in ("hook", "carried"):
+        return ""
+    title = load_summary(hook_input.get("session_id"))
+    if not title and source != "hook":
+        # このセッションの要約がまだ無い（最初の発言）。発言の冒頭を仮の名前にする
+        title = truncate(" ".join((hook_input.get("prompt") or "").split()), MAX_CELLS)
+    return "" if title == current else title
+
+
 def main():
     if os.environ.get(GUARD_ENV) or not shutil.which("claude"):
         return
@@ -318,11 +393,20 @@ def main():
         return
     session_id = hook_input.get("session_id")
 
+    if sys.argv[1:] == ["title"]:
+        # 同期の呼び出し。Claude Code 本体のセッション名を返すだけで、要約はしない
+        title = session_title(hook_input)
+        if title:
+            output = {"hookEventName": "UserPromptSubmit", "sessionTitle": title}
+            print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
+        return
+
     if hook_input.get("hook_event_name") == "SessionEnd":
+        forget_summary(session_id)
         out.end()
         return
-    if not out.start(session_id):
-        return
+    # 人が名前を付けたタブには見出しを出さない。要約は Claude Code 本体のセッション名に使うので続ける
+    shown = out.start(session_id)
 
     prompts = past_prompts(hook_input.get("transcript_path") or "")
     # 今回の発言はまだ会話ログに書かれていないことがあるので、無ければ足す
@@ -330,10 +414,14 @@ def main():
     if current and (not prompts or prompts[-1] != current):
         prompts.append(current)
     if not prompts:
-        out.clear()  # 新規セッション（/clear 直後も含む）
+        if shown:
+            out.clear()  # 新規セッション（/clear 直後も含む）
         return
 
-    summary = summarize(build_input(prompts, out.previous()))
+    # 前回の見出し。タブに出していないときは保存した要約を使う（切り詰められたものは引き継がない）
+    saved = load_summary(session_id)
+    previous = out.previous() or ("" if saved.endswith("…") else saved)
+    summary = summarize(build_input(prompts, previous))
     if not summary:
         return  # 失敗時は報告しない（直前の表示を維持）
     # 上限超えは、超過分を伝えて最大2回まで言い直させる。それでも超えたら切り詰める
@@ -345,7 +433,10 @@ def main():
         cut_chars = (over_cells + 1) // 2 + 1
         summary = summarize(f"{summary}\n全角{cut_chars}文字以上削る", SHORTEN_PROMPT) or summary
 
-    out.report(truncate(summary, MAX_CELLS), session_id)
+    summary = truncate(summary, MAX_CELLS)
+    save_summary(session_id, summary)
+    if shown:
+        out.report(summary, session_id)
 
 
 if __name__ == "__main__":
