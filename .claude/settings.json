@@ -127,6 +127,7 @@
   },
   "effortLevel": "high",
   "tui": "fullscreen",
+  "maxProseWidth": 120,
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,
   "voiceEnabled": true
