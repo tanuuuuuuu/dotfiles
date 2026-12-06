@@ -43,3 +43,14 @@ test("画像だけのコメントは、引用のすぐ下に画像の場所が�
   const comments = [{ ...c("m1", 0, "ここ", ""), images: ["a.png"] }];
   assert.equal(compose(comments, ["m1"], (name) => `/img/${name}`), "> ここ\n画像: /img/a.png");
 });
+
+const general = (text) => ({ item: null, start: null, end: null, quote: "", text });
+
+test("全体へのコメントは、引用なしで最後に付く。書いた順を保つ", () => {
+  const comments = [general("あと、コミットして"), c("m1", 0, "棒の色", "緑でいい"), general("push はまだ")];
+  assert.equal(compose(comments, ["m1"]), "> 棒の色\n緑でいい\n\nあと、コミットして\n\npush はまだ");
+});
+
+test("全体へのコメントだけでも送れる", () => {
+  assert.equal(compose([general("これだけ\n送る")], []), "これだけ\n送る");
+});

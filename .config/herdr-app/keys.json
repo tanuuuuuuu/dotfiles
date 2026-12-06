@@ -124,12 +124,6 @@
     "ctrl-shift-v": "file-editor.preview",
     "cmd-shift-f": "file-editor.search-project"
   },
-  "mod:annotate": {
-    "cmd-enter": "annotate.send"
-  },
-  "mod:annotate > Input": {
-    "cmd-enter": "annotate.send"
-  },
   "mod:project-search": {
     "alt-up": "project-search.older",
     "alt-down": "project-search.newer"

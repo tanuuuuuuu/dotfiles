@@ -2,10 +2,13 @@
 """annotate mod 用: Claude Code の会話の記録から、画面に出す発言を取り出して JSON で出す。
 
 使い方:
-  transcript.py --terminal t1 [--cwd DIR] [--limit 80]
+  transcript.py --terminal t1 [--cwd DIR] [--limit 80 | --from 43]
+
+  --limit N: 新しい方から N 件を出す（最初に開くとき）
+  --from I : I 番目の発言から最後までを出す（開いている間の取り込み。会話が進んでも、出す範囲の頭が動かない）
 
 出力:
-  {"session": "...", "total": 123,
+  {"session": "...", "total": 123, "first": 43,   ← first は、出した範囲の頭が全体の何番目か
    "items": [{"id": "<記録の uuid>:<何番目の文章か>", "role": "user" | "assistant", "text": "..."}]}
 
 どのセッションの記録か:
@@ -93,13 +96,15 @@ def main():
     parser.add_argument("--terminal", required=True)
     parser.add_argument("--cwd")
     parser.add_argument("--limit", type=int, default=80, help="新しい方からいくつ出すか")
+    parser.add_argument("--from", dest="first", type=int, help="何番目の発言から出すか（--limit より優先）")
     args = parser.parse_args()
     log = find_log(args.terminal, args.cwd)
     if not log:
-        print(json.dumps({"session": None, "total": 0, "items": []}))
+        print(json.dumps({"session": None, "total": 0, "first": 0, "items": []}))
         return
     items = read_items(log)
-    print(json.dumps({"session": log.stem, "total": len(items), "items": items[-args.limit:]}, ensure_ascii=False))
+    first = max(0, len(items) - args.limit) if args.first is None else min(max(0, args.first), len(items))
+    print(json.dumps({"session": log.stem, "total": len(items), "first": first, "items": items[first:]}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
