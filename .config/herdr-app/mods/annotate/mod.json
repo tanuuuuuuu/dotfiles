@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "Annotate",
+  "overlay": {
+    "kind": "dialog",
+    "width": 980,
+    "height": 0.9
+  },
+  "palette": [
+    {
+      "title": "Annotate",
+      "command": "mod.open",
+      "args": {
+        "name": "annotate"
+      },
+      "group": "Agents",
+      "words": "comment review reply quote コメント 注釈 引用 返信"
+    }
+  ]
+}
