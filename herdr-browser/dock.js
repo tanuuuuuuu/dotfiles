@@ -16,13 +16,15 @@ const RETRY_MS = 400, MAX_TRIES = 10, SLOW_RETRY_MS = 5000;
 // 時間で動くものは 3 つ。どれも「出来事の知らせ」だけでは取りこぼすものを補う:
 const TICK_MS = 100;       // 何も起きなくても判断し直す。上の「250 ms 留まったら」「300 ms 落ち着いたら」を時間で進めるため
 const SLOT_POLL_MS = 500;  // slot.json を読み直す。fs.watch が変化を取りこぼしたときの保険
-const MODAL_POLL_MS = 80;  // Herdr にモーダルの有無を尋ねる。知らせてもらう方法が無いので、列が出ている間だけ尋ね続ける
+const HERDR_POLL_MS = 80;  // Herdr にモーダルの有無と「今見ているセッション」を尋ねる。知らせてもらう方法が無いので尋ね続ける
+const IDLE_EVERY = 3;      // 列が出ていない間は、この回数に 1 回だけ尋ねる（セッションを切り替えて戻ったときに列を出し直すため）
 // （tracker.swift も 80 ms ごとに Herdr の窓を調べるが、それは別のプログラムの中で回っていて、変化を 1 行ずつ知らせてくる）
 
-// 判断の本体。材料（in）は次の 5 つで、どれも呼ぶ側が用意する:
+// 判断の本体。材料（in）は次の 6 つで、どれも呼ぶ側が用意する:
 //   host    … Herdr の窓（tracker が知らせる id, x, y, w, h）。画面に無ければ null
 //   slot    … 列の様子（mod が書く slot.json: visible, size, shape, struct, px, rightPx）
 //   covered … Herdr がアプリ内のモーダルを出しているか（herdr-app status の overlays）
+//   blocked … 別のセッションに切り替わって列を畳んでいる途中か（sessions.js が知らせる）。その間は列が残っていても隠す
 //   rects   … これまでに実測した位置（key → 画面上の四角）
 //   now     … 今の時刻（ms）
 // m は前回までの記憶で、呼ぶたびに更新して返す:
@@ -30,12 +32,12 @@ const MODAL_POLL_MS = 80;  // Herdr にモーダルの有無を尋ねる。知�
 //   base          … 最後に実測した位置（計算で追うときの出発点）  failKey/fails/retryAt … 実測の失敗の記録
 // 返す want は "hide"（隠す）/ "measure"（位置を実測したい）/ "show"（rect の位置に出す）のどれか。
 // "show" に verify: true が付いているときは「出したまま、裏で実測して確かめてほしい」の意味。
-function decide(m, { host, slot, now, rects, covered }) {
+function decide(m, { host, slot, now, rects, covered, blocked }) {
   const hostKey = host ? `${host.id}:${host.x}:${host.y}:${host.w}:${host.h}` : null;
   // 画面の切り替え（デスクトップが横にすべるアニメーション）の間、Herdr の窓は移動中の位置
   // （x = 2001, 836, 268 …）として報告される。位置が変わったら即座に隠し、落ち着くまで待つ
   if (hostKey !== m.hostKey) m = { ...m, hostKey, since: now };
-  if (!host || !slot || !slot.visible || !slot.size) return { m, want: "hide", key: null };
+  if (!host || !slot || !slot.visible || !slot.size || blocked) return { m, want: "hide", key: null };
   if (now - m.since < STABLE_MS) return { m, want: "hide", key: null };
   // Herdr がアプリ内のモーダル（GitHub の一覧、Agent Usage、コマンドパレットなど）を出している間は隠す。
   // 自分は Herdr とは別の窓で、その上に重なっているので、出したままだとモーダルの上にかぶさってしまう
@@ -87,8 +89,10 @@ function ensureTracker(src, bin) {
 }
 
 // 見張りを始める。win は自分の窓、layout は窓の大きさが変わったときに中身を並べ直す関数、
-// setCorners は角の丸みと外側の色を tabs.js に知らせる関数、onChange は状態が変わったときに main.js へ知らせる関数
-function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange }) {
+// setCorners は角の丸みと外側の色を tabs.js に知らせる関数、onChange は状態が変わったときに main.js へ知らせる関数。
+// セッションまわり（sessions.js とのやり取り）: onScope は「今見ているセッション（Herdr のタブの id）」を、
+// onPane は「列が出た／畳まれた」を知らせる関数。watching は、列が出ていない間も見張りを続けるべきかを返す関数
+function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange, onScope, onPane, watching }) {
   const slotFile = path.join(stateDir, "slot.json");
   const shotFile = path.join(stateDir, "shot.png");
   const rects = new Map();
@@ -96,8 +100,9 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
   let slot = readSlot(slotFile), measuring = false, shown = false, child = null, stopped = false;
   let outside = null; // 列の角の外側の色（最後に実測したもの）
   let covered = null, asking = false; // Herdr がモーダルを出しているか（null は「尋ねていないので分からない」）／問い合わせ中か
+  let blocked = false, idle = 0;      // 列を畳んでいる途中か（setBlocked）／列が出ていない間に見送った問い合わせの回数
   const status = { shown: false, rect: null, host: null, calibrated: false };
-  const inputs = () => ({ host: reading.host, slot, now: Date.now(), rects, covered });
+  const inputs = () => ({ host: reading.host, slot, now: Date.now(), rects, covered, blocked });
   // 角の丸みは列の mod がレイアウトの設定から求めて slot.json で知らせてくる。外側の色は実測で分かる。
   // どちらかが変わったとき（slot.json を読み直したとき・実測できたとき）にだけ呼ぶ
   const updateCorners = () => setCorners(slot?.radius, outside);
@@ -210,21 +215,34 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
   // ファイルではなくフォルダを見張る（取りこぼしに備えて SLOT_POLL_MS ごとにも読み直す）
   const reloadSlot = () => {
     const s = readSlot(slotFile);
-    if (s && JSON.stringify(s) !== JSON.stringify(slot)) { slot = s; updateCorners(); tick(); pollModal(); } // 列が出た直後は、定期の問い合わせを待たずに尋ねる
+    if (!s || JSON.stringify(s) === JSON.stringify(slot)) return;
+    const was = Boolean(slot?.visible);
+    slot = s;
+    if (Boolean(s.visible) !== was) onPane(Boolean(s.visible));
+    updateCorners();
+    tick();
+    pollHerdr(); // 列が出た直後は、定期の問い合わせを待たずに尋ねる
   };
 
-  // モーダルの有無: Herdr 自身に尋ねる（herdr-app status の overlays）。mod の側からはモーダルの有無を知る方法が無い。
-  // 間隔が長いと、モーダルが開いてから隠れるまでの間、ブラウザがモーダルの上に見えてしまうので短く（MODAL_POLL_MS）する。
-  // 1 回 0.01 秒ほどで終わる軽い問い合わせ（CPU は 1 コアの数 % 程度）で、列が出ていない間は尋ねない
-  function pollModal() {
+  // モーダルの有無と、今見ているセッション: Herdr 自身に尋ねる（herdr-app status の overlays と tab）。
+  // 間隔が長いと、モーダルが開いてから隠れるまで・別のセッションに切り替えてから隠れるまでの間、
+  // ブラウザが上に見えてしまうので短く（HERDR_POLL_MS）する。1 回 0.01 秒ほどで終わる軽い問い合わせ（CPU は 1 コアの数 % 程度）。
+  // 列が出ていない間は、戻ったら出すブラウザがほかのセッションに残っているとき（watching）だけ、間引いて尋ねる
+  function pollHerdr() {
     if (stopped || asking) return;
-    // 尋ねていない間（列が出ていない・Herdr が画面に無い）の答えは古くなるので、「分からない」に戻しておく
-    if (!reading.host || !slot?.visible) { covered = null; return; }
+    const visible = Boolean(slot?.visible);
+    // モーダルの有無を尋ねていない間（列が出ていない・Herdr が画面に無い）の答えは古くなるので、「分からない」に戻しておく
+    if (!reading.host || !visible) covered = null;
+    if (!reading.host) return;
+    if (!visible && !(watching() && ++idle % IDLE_EVERY === 0)) return;
     asking = true;
     execFile(herdrApp(), ["status"], { timeout: 2000 }, (e, out) => {
       asking = false;
-      let next = false;
-      try { next = !e && (JSON.parse(out).overlays || []).length > 0; } catch { /* 読めなければ「出ていない」とみなす */ }
+      let st = null;
+      try { st = e ? null : JSON.parse(out); } catch { /* 読めなければ「モーダルは出ていない・セッションは変わっていない」とみなす */ }
+      if (st?.tab) onScope(st.tab);
+      if (!slot?.visible) return; // モーダルの有無が要るのは、列が出ている間だけ
+      const next = (st?.overlays || []).length > 0;
       if (next === covered) return;
       if (next || covered) log({ event: next ? "covered" : "uncovered" }); // 「分からない → 出ていない」は記録するほどではない
       covered = next;
@@ -232,17 +250,21 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange 
     });
   }
   // 自分の窓から入力先が離れた瞬間（＝Herdr 側を押した瞬間）は、モーダルが開いた可能性が高いので、待たずにすぐ尋ねる
-  win.on("blur", pollModal);
+  win.on("blur", pollHerdr);
 
   updateCorners();
   const watcher = fs.watch(stateDir, (_ev, name) => { if (!name || name === "slot.json") reloadSlot(); });
-  const timers = [setInterval(tick, TICK_MS), setInterval(reloadSlot, SLOT_POLL_MS), setInterval(pollModal, MODAL_POLL_MS)];
+  const timers = [setInterval(tick, TICK_MS), setInterval(reloadSlot, SLOT_POLL_MS), setInterval(pollHerdr, HERDR_POLL_MS)];
 
   const src = path.join(__dirname, "tracker.swift"), bin = path.join(stateDir, "tracker");
   ensureTracker(src, bin).then(runTracker, (e) => log({ event: "error", where: "tracker-build", message: e.message }));
 
+  setImmediate(() => onPane(Boolean(slot?.visible))); // 起動した時点で列が出ているかを知らせる
+
   return {
     status,
+    // 列を畳んでいる途中（true）は、列がまだ出ていても窓を隠しておく
+    setBlocked(b) { if (blocked !== b) { blocked = b; tick(); } },
     stop() {
       stopped = true;
       watcher.close();

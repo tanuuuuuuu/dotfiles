@@ -4,6 +4,7 @@
 //   - dock.js       … Herdr の窓を見張り、列の位置に窓を置く／隠す（tracker.swift が Herdr の窓の位置を知らせる）
 //   - calibrate.js  … Herdr の画面写真から列の位置を実測する
 //   - tabs.js       … タブ、ツールバー（toolbar.html/.js/.css と preload.js）、下の角の覆い（corner.html/.js/.css）
+//   - sessions.js   … ブラウザをセッション（Herdr のタブ）限定にする。セッションを切り替えたら列を畳み、戻ったら出し直す
 //   - Herdr の mod（~/.config/herdr-app/mods/browser-pane）… 列を目印の色で塗り、列の様子を slot.json に書く
 // 使い方は同じフォルダの herdr-browser（シェルスクリプト）を参照。
 const { app, BaseWindow, Menu } = require("electron");
@@ -13,6 +14,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createTabs } = require("./tabs");
 const { startDock } = require("./dock");
+const { createSessions } = require("./sessions");
 
 // 状態のフォルダ。同じ場所を herdr-browser（シェルスクリプト）・browser-pane の mod・Claude のフック
 // （~/.claude/hooks/artifact-open-in-herdr.py）も使うので、変えるときは揃える
@@ -20,12 +22,12 @@ const STATE_DIR = path.join(os.homedir(), ".local/state/herdr-browser");
 const STATE = path.join(STATE_DIR, "state.json");
 const LOG = path.join(STATE_DIR, "log.jsonl");
 
-// コマンドライン（例: <electron> /path/main.js open https://…）から「動詞」と「引数」を取り出す。
+// コマンドライン（例: <electron> /path/main.js open https://… t1）から「動詞」「URL」「頼んだターミナル」を取り出す。
 // Electron/Chromium は自分用の --xxx を混ぜることがあるので、-- で始まるものは除く
 function parseArgs(argv) {
   const i = argv.findIndex((a) => a.endsWith("main.js"));
-  const [verb = "", arg] = argv.slice(i + 1).filter((a) => !a.startsWith("--"));
-  return { verb, arg };
+  const [verb = "", arg, term] = argv.slice(i + 1).filter((a) => !a.startsWith("--"));
+  return { verb, arg, term };
 }
 
 fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -52,7 +54,7 @@ function start() {
   // Dock にアイコンを出さない。Herdr の一部のように振る舞う補助アプリなので
   app.dock?.hide();
 
-  let quitting = false, tabs = null, dock = null, lastState = "", herdrPath = null;
+  let quitting = false, tabs = null, dock = null, sessions = null, lastState = "", herdrPath = null;
 
   // Finder や launchd から起動されると PATH が最小限で herdr-app が見つからないことがある。
   // そのときは、ログインシェルに一度だけ場所を尋ねて覚えておく
@@ -84,16 +86,45 @@ function start() {
     fs.writeFileSync(STATE + ".tmp", s + "\n");
     fs.renameSync(STATE + ".tmp", STATE);
   }
+  // session は今見ているセッション、tabs はそのセッションのタブ、sessions はセッションごとのタブの枚数
   const onChange = () => {
-    if (!quitting && tabs && dock) writeState({ running: true, pid: process.pid, ...dock.status, tabs: tabs.list() });
+    if (!quitting && tabs && dock) writeState({ running: true, pid: process.pid, ...dock.status, session: sessions.current(), tabs: tabs.list(), sessions: tabs.counts() });
   };
 
-  function handle({ verb, arg }) {
+  // Herdr に尋ねる（herdr-app status / ls）。答えは JSON。尋ねられなかったら null
+  const ask = (what) => new Promise((done) => execFile(herdrApp(), [what], { timeout: 5000 }, (e, out) => {
+    try { done(e ? null : JSON.parse(out)); } catch { done(null); }
+  }));
+  const herdrTabs = (ls) => (ls?.spaces ?? []).flatMap((s) => s.tabs ?? []);
+
+  // 見ているセッションが id になった。変わったときは、ついでに、閉じられたセッションのページを片付ける
+  function enter(id) {
+    if (!sessions.enter(id)) return;
+    log({ event: "session", id });
+    ask("ls").then((ls) => {
+      const live = new Set(herdrTabs(ls).map((t) => t.id));
+      if (live.size) sessions.forget(live); // 一覧が取れなかったときは片付けない（全部消してしまうので）
+    });
+  }
+
+  // open <URL> [ターミナル] … そのページを開いて列を出す（同じページのタブがあれば、それを前に出す）
+  // add  <URL> [ターミナル] … 同じページのタブがまだ無いときだけ open と同じことをする（あれば何もしない）
+  // 開く先は、頼んだターミナルがいるセッション。ターミナルの指定が無い・見つからないときは、今見ているセッション。
+  // 今見ていないセッションに開いたときは、列は出さない（そのセッションに戻ったときに出る）
+  async function handle({ verb, arg, term }) {
     try {
-      // open はどちらの形でも列を出す（既に出ていれば何も変わらない）
-      if (verb === "open" && arg) { tabs.open(arg); pane(true); }
-      else if (verb === "open") { tabs.ensureTab(); pane(true); }
-      else if (verb === "quit") app.quit();
+      if (verb === "quit") app.quit();
+      else if (verb === "open" || verb === "add") {
+        const now = (await ask("status"))?.tab ?? sessions.current();
+        const target = (term && herdrTabs(await ask("ls")).find((t) => (t.terminals ?? []).some((x) => x.terminal === term))?.id) || now;
+        if (!arg) tabs.ensureTab(target);
+        else if (verb === "open" || !tabs.find(arg, target)) tabs.open(arg, target);
+        else return log({ event: "command", verb, arg, term, target, skipped: true });
+        sessions.want(target);
+        enter(now); // 今見ているセッションに開いたのなら、ここで列が出る
+        log({ event: "command", verb, arg, term, target });
+        return;
+      }
       log({ event: "command", verb, arg });
     } catch (e) {
       log({ event: "error", where: "command", verb, arg, message: e.message });
@@ -142,7 +173,11 @@ function start() {
 
     tabs = createTabs({ win, hidePane: () => pane(false), onChange });
     win.on("resize", tabs.layout); // dock.js も位置を変えた直後に layout を呼ぶ（こちらは、それ以外の理由で大きさが変わったとき用）
-    dock = startDock({ win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, log, onChange });
+    sessions = createSessions({ tabs, pane, setBlocked: (b) => dock?.setBlocked(b) });
+    dock = startDock({
+      win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, log, onChange,
+      onScope: enter, onPane: sessions.paneChanged, watching: sessions.waiting,
+    });
     handle(request);
   });
 }

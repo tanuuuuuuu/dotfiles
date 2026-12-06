@@ -6,9 +6,10 @@ Cmd+クリックしても Herdr のリンクの受け手（mod browser-link）�
 そこで、公開した時点でこのフックが直接開く。
 
 - 開く先: herdr-browser（~/dotfiles/herdr-browser）。Herdr の窓の「browser」列に重ねて表示するブラウザ。
-  新しいタブで開き、列が隠れていれば出す
-- 同じアーティファクトが既に開いていれば何もしない（公開し直しのたびにタブを切り替えたり、
-  閉じておいた列を出し直したりしないため。開いているページは自動で新しい版に切り替わる）
+  ブラウザはセッション（Herdr のタブ）限定なので、このターミナル（HC_TERMINAL_ID）を渡して、公開した
+  セッションに開いてもらう。そのセッションを見ていれば列が出て、別のセッションを見ていれば、戻ったときに出る
+- そのセッションで同じアーティファクトが既に開いていれば何もしない（herdr-browser の add。公開し直しのたびに
+  タブを切り替えたり、閉じておいた列を出し直したりしないため。開いているページは自動で新しい版に切り替わる）
 - Herdr アプリの外（HC_TERMINAL_ID が無い）や、herdr-browser が無い環境では何もしない
 
 settings.json では async: true で登録する（Claude を待たせないため）。標準出力には何も出さない。
@@ -22,21 +23,11 @@ import sys
 
 ARTIFACT_URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+")
 LAUNCHER = os.path.expanduser("~/dotfiles/herdr-browser/herdr-browser")
-STATE = os.path.expanduser("~/.local/state/herdr-browser/state.json")
-
-
-def already_open(url):
-    """herdr-browser が動いていて、その URL のタブが既にあるか"""
-    try:
-        with open(STATE) as f:
-            state = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return False
-    return bool(state.get("running")) and any(str(tab.get("url", "")).startswith(url) for tab in state.get("tabs", []))
 
 
 def main():
-    if not os.environ.get("HC_TERMINAL_ID") or not os.access(LAUNCHER, os.X_OK):
+    terminal = os.environ.get("HC_TERMINAL_ID")
+    if not terminal or not os.access(LAUNCHER, os.X_OK):
         return
     try:
         payload = json.load(sys.stdin)
@@ -44,10 +35,10 @@ def main():
         return
     # ツールの結果だけを見る（入力側には、ページの本文に書かれた別のリンクが混ざりうる）
     found = ARTIFACT_URL.search(json.dumps(payload.get("tool_response", ""), ensure_ascii=False))
-    if not found or already_open(found.group(0)):
+    if not found:
         return
     try:
-        subprocess.run([LAUNCHER, "open", found.group(0)], capture_output=True, timeout=10)
+        subprocess.run([LAUNCHER, "add", found.group(0), terminal], capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         pass
 

@@ -1,5 +1,7 @@
 // タブとツールバー。タブ 1 枚 = WebContentsView（ページを 1 つ表示する部品）1 つ。
 // 全タブを窓に載せておき、表示中のタブ以外は見えなくしておく（切り替えが速く、裏のページも生きたまま）。
+// タブは「セッション」（Herdr のタブ 1 枚）ごとに別の組として持ち、ツールバーに並べるのも画面に出すのも、
+// 今見ているセッションの組（cur）だけ。どのセッションを見ているかは sessions.js が setScope で知らせてくる。
 const { WebContentsView, ipcMain, shell } = require("electron");
 const path = require("node:path");
 
@@ -18,8 +20,13 @@ function toUrl(text, search) {
 // hidePane は Herdr の browser 列を畳む関数（最後のタブを閉じたときと、ツールバーの ⇥ で使う）。
 // 列を出す方は main.js が open のたびに行うので、ここでは受け取らない
 function createTabs({ win, hidePane, onChange }) {
-  const tabs = [];
-  let active = null, nextId = 1, pending = false;
+  const scopes = new Map(); // セッションの id → { id, tabs: そのセッションのタブ, active: その中で表示中のタブ }
+  const scopeOf = (id) => {
+    if (!scopes.has(id)) scopes.set(id, { id, tabs: [], active: null });
+    return scopes.get(id);
+  };
+  let cur = scopeOf(null); // 今見ているセッションの組（Herdr に尋ねられないうちは id が null の組）
+  let nextId = 1, pending = false;
   let radius = 0;     // 角の丸み（ポイント）。Herdr のレイアウトの設定に合わせて、列の mod が知らせてくる
   let outside = null; // 角の外側の色（Herdr が塗っている色。dock.js が実測して知らせてくる）
 
@@ -48,13 +55,15 @@ function createTabs({ win, hidePane, onChange }) {
   const corners = [corner("left"), corner("right")];
   win.contentView.addChildView(toolbar);
 
-  // 窓の大きさに合わせて、ツールバー・ページ・角の覆いを並べ直す（表示中のタブ以外は見えなくする）
+  // 窓の大きさに合わせて、ツールバー・ページ・角の覆いを並べ直す（今のセッションで表示中のタブ以外は見えなくする）
   function layout() {
     const [width, height] = win.getContentSize();
     toolbar.setBounds({ x: 0, y: 0, width, height: BAR });
-    for (const t of tabs) {
-      t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
-      t.view.setVisible(t === active);
+    for (const s of scopes.values()) {
+      for (const t of s.tabs) {
+        t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
+        t.view.setVisible(s === cur && t === s.active);
+      }
     }
     for (const c of corners) c.view.setBounds({ x: c.side === "left" ? 0 : width - radius, y: height - radius, width: radius, height: radius });
   }
@@ -88,9 +97,9 @@ function createTabs({ win, hidePane, onChange }) {
     setImmediate(() => {
       pending = false;
       if (toolbar.webContents.isDestroyed()) return; // 終了の途中
-      const wc = active?.wc;
+      const wc = cur.active?.wc;
       toolbar.webContents.send("state", {
-        tabs: tabs.map((t) => ({ id: t.id, title: title(t), active: t === active, loading: t.wc.isLoading() })),
+        tabs: cur.tabs.map((t) => ({ id: t.id, title: title(t), active: t === cur.active, loading: t.wc.isLoading() })),
         url: wc ? shownUrl(wc.getURL()) : "",
         radius,
         canBack: !!wc?.navigationHistory.canGoBack(),
@@ -105,11 +114,12 @@ function createTabs({ win, hidePane, onChange }) {
   // adopt: window.open で開かれたとき、Electron が用意した中身（webContents）をそのまま引き取る。
   // 自分で新しく作ると「開いた側のページ（opener）」とのつながりが切れ、
   // ポップアップでログインして結果を元のページへ返す方式（Google ログインなど）が動かなくなる
-  function add(url, adopt) {
+  // scope は、このタブを入れるセッションの組（指定が無ければ今見ているセッション）
+  function add(url, adopt, scope = cur) {
     const view = adopt
       ? new WebContentsView({ webContents: adopt.webContents, webPreferences: adopt.webPreferences })
       : new WebContentsView();
-    const tab = { id: nextId++, view, wc: view.webContents, requested: url };
+    const tab = { id: nextId++, view, wc: view.webContents, requested: url, scope };
     const wc = view.webContents;
     // 背景を塗らないページは白で表示するのがブラウザの決まり。窓は透明なので、ここで白を敷いておかないと
     // 下の Herdr（暗い色）が透けて、黒い文字のページが読めなくなる
@@ -118,12 +128,12 @@ function createTabs({ win, hidePane, onChange }) {
     wc.on("before-input-event", onKey);
     wc.setWindowOpenHandler(() => ({
       action: "allow",
-      createWindow: (options) => { const t = add(null, options); activate(t); return t.wc; },
+      createWindow: (options) => { const t = add(null, options, scope); activate(t); return t.wc; }, // 開いた側と同じセッションに入れる
     }));
     // ページ自身が window.close() した（ログイン用のポップアップが用済みになった等）ときはタブを片付ける
     // （終了の途中で窓ごと壊されるときは、片付ける先がもう無いので何もしない）
     wc.on("destroyed", () => { if (!win.isDestroyed()) remove(tab); });
-    tabs.push(tab);
+    scope.tabs.push(tab);
     win.contentView.addChildView(view);
     raiseCorners();
     if (url) wc.loadURL(url).catch(() => {}); // 読み込み失敗はページ側にエラー表示が出るので、ここでは握りつぶす
@@ -134,23 +144,24 @@ function createTabs({ win, hidePane, onChange }) {
 
   function activate(tab, focus) {
     if (!tab) return;
-    active = tab;
+    tab.scope.active = tab;
     layout();
     sync();
-    if (focus) tab.wc.focus();
+    if (focus && tab.scope === cur) tab.wc.focus();
   }
 
   function remove(tab) {
-    const i = tabs.indexOf(tab);
+    const s = tab.scope, i = s.tabs.indexOf(tab);
     if (i < 0) return;
-    tabs.splice(i, 1);
-    if (active === tab) active = tabs[Math.min(i, tabs.length - 1)] || null;
+    s.tabs.splice(i, 1);
+    if (s.active === tab) s.active = s.tabs[Math.min(i, s.tabs.length - 1)] || null;
     // ページ側が先に壊れていると、窓から外す処理が例外を投げることがある。外せなくても困らないので無視する
     try { win.contentView.removeChildView(tab.view); } catch {}
     if (!tab.wc.isDestroyed()) tab.wc.close();
     layout();
     sync();
-    if (tabs.length === 0) hidePane(); // 最後のタブを閉じたら列ごと畳む（プロセスは残して次の open を速くする）
+    // 今のセッションの最後のタブを閉じたら列ごと畳む（プロセスは残して次の open を速くする）
+    if (s === cur && s.tabs.length === 0) hidePane();
   }
 
   function newTab() {
@@ -163,8 +174,8 @@ function createTabs({ win, hidePane, onChange }) {
     toolbar.webContents.send("focus-address");
   }
 
-  // herdr-browser open <url>: 同じページのタブがあればそれを前に出し、無ければ新しいタブで開く
-  function open(text) {
+  // セッション id で、そのページを開いているタブ（無ければ undefined）
+  function find(text, id) {
     const url = toUrl(text, false);
     const norm = (u) => (u || "").replace(/#.*$/, "").replace(/\/$/, "");
     const want = norm(url);
@@ -172,29 +183,54 @@ function createTabs({ win, hidePane, onChange }) {
     // 「トップを開いて」と頼んだのに、同じサイトの別ページのタブが選ばれてしまう
     const isRoot = new URL(url).pathname === "/";
     const same = (u) => norm(u) === want || (!isRoot && norm(u).startsWith(want) && /^[/?]/.test(norm(u).slice(want.length)));
-    const hit = tabs.find((t) => same(t.requested) || same(t.wc.getURL()));
-    activate(hit || add(url));
+    return scopeOf(id).tabs.find((t) => same(t.requested) || same(t.wc.getURL()));
+  }
+
+  // herdr-browser open <url>: そのセッションに同じページのタブがあればそれを前に出し、無ければ新しいタブで開く
+  function open(text, id) {
+    activate(find(text, id) || add(toUrl(text, false), null, scopeOf(id)));
+  }
+
+  // 見ているセッションが変わった: ツールバーとページを、そのセッションの組に入れ替える
+  function setScope(id) {
+    const next = scopeOf(id);
+    if (next === cur) return;
+    cur = next;
+    layout();
+    sync();
+    // 入力先が、隠れた（前のセッションの）ページに残らないようにする
+    if (win.isFocused()) (cur.active ? cur.active.wc : toolbar.webContents).focus();
+  }
+
+  // 閉じられたセッション（live に無い id）のタブを片付ける。live は、いま Herdr にあるタブの id の集まり
+  function prune(live) {
+    for (const s of [...scopes.values()]) {
+      if (s === cur || s.id === null || live.has(s.id)) continue;
+      for (const t of [...s.tabs]) remove(t);
+      scopes.delete(s.id);
+    }
   }
 
   function navigate(text) {
-    if (!active) activate(add(null));
-    active.wc.loadURL(toUrl(text, true)).catch(() => {});
-    active.wc.focus();
+    if (!cur.active) activate(add(null));
+    cur.active.wc.loadURL(toUrl(text, true)).catch(() => {});
+    cur.active.wc.focus();
   }
 
   function step(delta) {
+    const { tabs, active } = cur;
     if (tabs.length) activate(tabs[(tabs.indexOf(active) + delta + tabs.length) % tabs.length], true);
   }
 
   function zoom(dir) {
-    const wc = active?.wc;
+    const wc = cur.active?.wc;
     if (!wc) return;
     const cur = wc.getZoomFactor();
     const next = dir === 0 ? 1 : dir > 0 ? ZOOMS.find((z) => z > cur + 0.001) : [...ZOOMS].reverse().find((z) => z < cur - 0.001);
     if (next) wc.setZoomFactor(next);
   }
 
-  const history = (fn) => { const h = active?.wc.navigationHistory; if (h) fn(h); };
+  const history = (fn) => { const h = cur.active?.wc.navigationHistory; if (h) fn(h); };
 
   // ショートカットキー。メニューに登録する方法もあるが、Dock に出ない補助アプリでは
   // メニューのキーが効く条件がややこしいので、各ページに届くキー入力を直接見て処理する。
@@ -204,16 +240,16 @@ function createTabs({ win, hidePane, onChange }) {
     const c = input.code, cmd = input.meta && !input.control && !input.alt, shift = input.shift;
     let act = null;
     if (cmd && !shift && c === "KeyT") act = newTab;
-    else if (cmd && !shift && c === "KeyW") act = () => active && remove(active);
+    else if (cmd && !shift && c === "KeyW") act = () => cur.active && remove(cur.active);
     else if (cmd && !shift && c === "KeyL") act = focusAddress;
-    else if (cmd && !shift && c === "KeyR") act = () => active?.wc.reload();
+    else if (cmd && !shift && c === "KeyR") act = () => cur.active?.wc.reload();
     else if (cmd && !shift && c === "BracketLeft") act = () => history((h) => h.goBack());
     else if (cmd && !shift && c === "BracketRight") act = () => history((h) => h.goForward());
     else if ((cmd && shift && c === "BracketRight") || (input.control && !shift && c === "Tab")) act = () => step(1);
     else if ((cmd && shift && c === "BracketLeft") || (input.control && shift && c === "Tab")) act = () => step(-1);
     else if (cmd && /^Digit[1-9]$/.test(c)) {
       const n = Number(c.slice(5));
-      act = () => activate(n === 9 ? tabs.at(-1) : tabs[n - 1], true); // 9 は Chrome と同じく「最後のタブ」
+      act = () => activate(n === 9 ? cur.tabs.at(-1) : cur.tabs[n - 1], true); // 9 は Chrome と同じく「最後のタブ」
     } else if (cmd && c === "Equal") act = () => zoom(1);
     else if (cmd && c === "Minus") act = () => zoom(-1);
     else if (cmd && c === "Digit0") act = () => zoom(0);
@@ -223,10 +259,11 @@ function createTabs({ win, hidePane, onChange }) {
   // ツールバーからの依頼。送り主がツールバー本人であることを確かめてから実行する
   ipcMain.on("toolbar", (e, cmd, arg) => {
     if (e.sender !== toolbar.webContents) return;
-    const wc = active?.wc;
+    const wc = cur.active?.wc;
+    const byId = () => cur.tabs.find((t) => t.id === arg);
     const actions = {
-      activate: () => activate(tabs.find((t) => t.id === arg), true),
-      close: () => remove(tabs.find((t) => t.id === arg)),
+      activate: () => activate(byId(), true),
+      close: () => { const t = byId(); if (t) remove(t); },
       new: newTab,
       back: () => history((h) => h.goBack()),
       forward: () => history((h) => h.goForward()),
@@ -240,10 +277,13 @@ function createTabs({ win, hidePane, onChange }) {
   });
 
   return {
-    open, layout, setCorners,
-    // URL なしで呼ばれたとき用: タブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
-    ensureTab: () => { if (!tabs.length) activate(add(null)); },
-    list: () => tabs.map((t) => ({ id: t.id, url: t.wc.getURL(), title: title(t), active: t === active })),
+    open, find, layout, setCorners, setScope, prune,
+    // URL なしで呼ばれたとき用: そのセッションにタブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
+    ensureTab: (id) => { const s = scopeOf(id); if (!s.tabs.length) activate(add(null, null, s)); },
+    count: (id) => scopes.get(id)?.tabs.length ?? 0,
+    // 状態ファイル用: 今のセッションのタブと、セッションごとのタブの枚数
+    list: () => cur.tabs.map((t) => ({ id: t.id, url: t.wc.getURL(), title: title(t), active: t === cur.active })),
+    counts: () => Object.fromEntries([...scopes.values()].filter((s) => s.tabs.length).map((s) => [String(s.id), s.tabs.length])),
   };
 }
 

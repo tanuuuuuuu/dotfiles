@@ -1,9 +1,10 @@
-// 窓に触れない「純粋な」部分（dock.js の decide と calibrate.js の findMark）の確認。
+// 窓に触れない「純粋な」部分（dock.js の decide、calibrate.js の findMark、sessions.js）の確認。
 // 実行: node --test test.js（Electron は要らない。Node だけで動く）
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { decide } = require("./dock");
 const { findMark } = require("./calibrate");
+const { createSessions } = require("./sessions");
 
 // decide の材料。列は幅 600 / レイアウト上 500 なので、拡大率（zoom）は 1.2
 const host = { id: 1, x: 0, y: 0, w: 2000, h: 1200 };
@@ -76,6 +77,94 @@ test("モーダルの有無がまだ分からない間（covered が null）も�
   const { m, rects } = shownAt(0);
   assert.equal(decide(m, { host, slot, now: 300, rects, covered: null }).want, "hide");
   assert.equal(decide(m, { host, slot, now: 310, rects, covered: false }).want, "show");
+});
+
+test("別のセッションに切り替えて列を畳んでいる途中（blocked）は、列が残っていても隠す", () => {
+  const { m, rects } = shownAt(0);
+  assert.equal(decide(m, { host, slot, now: 1000, rects, covered: false, blocked: true }).want, "hide");
+  assert.equal(decide(m, { host, slot, now: 1000, rects, covered: false, blocked: false }).want, "show");
+});
+
+// sessions.js の相手役。tabs はセッションごとのタブの枚数だけを持ち、pane は頼まれた出し入れを記録する。
+// 本物と同じく、頼まれた出し入れは少し遅れて paneChanged として返ってくるので、それは settle() で起こす
+function sessionsRig(counts = {}) {
+  const calls = [], blocks = [];
+  const rig = { calls, blocks, counts, clock: 0, scope: null };
+  const tabs = { count: (id) => counts[id] ?? 0, setScope: (id) => { rig.scope = id; }, prune: (live) => { rig.pruned = live; } };
+  rig.s = createSessions({ tabs, pane: (v) => calls.push(v), setBlocked: (b) => blocks.push(b), now: () => rig.clock });
+  rig.settle = () => rig.s.paneChanged(calls.at(-1));
+  return rig;
+}
+
+test("セッション: ページを開いたセッションでは列を出し、別のセッションに切り替えたら畳み、戻ったら出し直す", () => {
+  const r = sessionsRig({ A: 1 });
+  r.s.want("A");
+  assert.equal(r.s.enter("A"), true);
+  assert.deepEqual(r.calls, [true]);
+  r.settle();
+  assert.equal(r.s.enter("B"), true);
+  assert.equal(r.scope, "B");
+  assert.deepEqual(r.calls, [true, false]);
+  assert.equal(r.blocks.at(-1), true); // 列が消えるまでの間、前のセッションのページを見せない
+  r.settle();
+  assert.equal(r.blocks.at(-1), false);
+  assert.equal(r.s.waiting(), true); // A に戻ったら出すブラウザが残っている
+  r.s.enter("A");
+  assert.deepEqual(r.calls, [true, false, true]);
+});
+
+test("セッション: 今見ていないセッションにページが開かれても列は出さず、そのセッションに入ったときに出す", () => {
+  const r = sessionsRig({ B: 1 });
+  r.s.enter("A");
+  r.s.want("B");
+  r.s.enter("A");
+  assert.deepEqual(r.calls, []);
+  r.s.enter("B");
+  assert.deepEqual(r.calls, [true]);
+});
+
+test("セッション: 人が列を畳んだセッションは、戻っても出さない。人が出したセッションは、戻ったら出す", () => {
+  const r = sessionsRig({ A: 1, B: 1 });
+  r.s.want("A");
+  r.s.enter("A");
+  r.settle();
+  r.s.paneChanged(false); // 人がキーで畳んだ（自分は頼んでいない）
+  r.s.enter("B");
+  r.s.paneChanged(true);  // 人がキーで出した
+  r.s.enter("A");
+  assert.deepEqual(r.calls, [true, false]); // A では畳む
+  r.settle();
+  r.s.enter("B");
+  assert.deepEqual(r.calls, [true, false, true]); // B では出し直す
+});
+
+test("セッション: 自分が頼んだ出し入れは、人の操作として覚えない。頼みが通らなければ 2 秒後に頼み直せる", () => {
+  const r = sessionsRig({ A: 1 });
+  r.s.want("A");
+  r.s.enter("A");
+  r.settle();
+  r.s.enter("B");          // 畳むよう頼む
+  r.s.paneChanged(false);  // 頼んだとおり畳まれた。B の希望としては覚えない（＝もともと希望なし）
+  r.s.enter("A");          // 出すよう頼む
+  r.s.enter("A");          // 反映を待っている間は、重ねて頼まない
+  assert.deepEqual(r.calls, [true, false, true]);
+  r.clock = 2000;          // 反映されないまま 2 秒たった
+  r.s.enter("A");
+  assert.deepEqual(r.calls, [true, false, true, true]);
+});
+
+test("セッション: 閉じられたセッションの記憶は捨てる（今見ているセッションは残す）", () => {
+  const r = sessionsRig({ A: 1, B: 1 });
+  r.s.want("A");
+  r.s.want("B");
+  r.s.enter("A");
+  r.settle();
+  r.counts.B = 0; // tabs.prune が B のタブを閉じたあとの状態
+  r.s.forget(new Set(["C"]));
+  assert.deepEqual([...r.pruned], ["C"]);
+  assert.equal(r.s.waiting(), true); // A は残っている
+  r.s.enter("B");
+  assert.deepEqual(r.calls, [true, false]); // B はもう出さない
 });
 
 test("実測に失敗したら、次の再挑戦の時刻までは頼まず、時刻が来たらまた頼む（あきらめない）", () => {
