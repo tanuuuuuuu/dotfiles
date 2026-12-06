@@ -1,3 +1,4 @@
 https://github.com/VladTemp27/herdr-mods
-commit 4f6d54e3737e0ef7629c49c3da1145832e471b34 (2026-11-10) の issues/mods/issues を無改変でコピー
+commit 4f6d54e3737e0ef7629c49c3da1145832e471b34 (2026-11-10) の issues/mods/issues をコピー
 開くキー（cmd-shift-i → mod.open:issues）は ~/.config/herdr-app/keys.json に追加済み（上流にキー定義は無い）
+手元の変更: 色をアプリのテーマに合わせた（pr.js の COLOR、main.js の GITHUB、projects.js の COLORS、viewer.js のリンク色）。緑・赤・黄・青・桃・灰はテーマの色を使うときに読む。テーマに無い紫と橙、白い文字を載せる塗り（viewer.js の GITHUB の open / done / skipped / closed）は GitHub の色のまま

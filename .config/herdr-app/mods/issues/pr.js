@@ -1,12 +1,18 @@
 // Pull request parts of the viewer: checks, changed files with their diffs, linked issues.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, settings } from "herdr";
+import { exec, settings, theme } from "herdr";
 
 export const PR_DETAIL = "number,title,body,author,state,isDraft,labels,assignees,milestone,createdAt,updatedAt,comments,url,"
   + "baseRefName,headRefName,reviewRequests,latestReviews,statusCheckRollup,closingIssuesReferences,additions,deletions,"
   + "changedFiles,files,mergeStateStatus,reactionGroups";
-export const COLOR = { pass: "#3fb950", fail: "#f85149", pending: "#d29922", merged: "#a371f7", draft: "#6e7681" };
+// Local change: green, red, yellow and gray come from the theme, read when used, so they match the
+// rest of the app. Purple stays GitHub's: the theme has no purple.
+export const COLOR = {
+  get pass() { return theme().ansi2; }, get fail() { return theme().ansi1; },
+  get pending() { return theme().ansi3; }, get draft() { return theme().dim; },
+  merged: "#a371f7",
+};
 export const MERGE = { squash: "Squash and merge", merge: "Create a merge commit", rebase: "Rebase and merge" };
 const DIFF_LINES = 400;
 

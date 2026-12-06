@@ -2,7 +2,7 @@
 // iteration field (Status by default) or a table. Field edits go through gh project item-edit.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, shared, setShared, openOverlay, closeOverlay } from "herdr";
+import { exec, shared, setShared, openOverlay, closeOverlay, theme } from "herdr";
 import { readCache, writeCache, age } from "./cache.js";
 import { spaceFor } from "./start.js";
 import { openUrl, labelChip } from "./viewer.js";
@@ -13,7 +13,13 @@ const PAGES = 5;
 const PAGE = 50;
 const COLUMN_MAX = 100;
 const DAY = 86400000;
-const COLORS = { GRAY: "#8b949e", BLUE: "#4493f8", GREEN: "#3fb950", YELLOW: "#d29922", ORANGE: "#db6d28", RED: "#f85149", PINK: "#db61a2", PURPLE: "#a371f7" };
+// GitHub's option colors. Local change: the hues the theme has come from the theme, read when used.
+// Orange and purple stay GitHub's: the theme has neither.
+const COLORS = {
+  get GRAY() { return theme().muted; }, get BLUE() { return theme().ansi4; }, get GREEN() { return theme().ansi2; },
+  get YELLOW() { return theme().ansi3; }, get RED() { return theme().ansi1; }, get PINK() { return theme().ansi5; },
+  ORANGE: "#db6d28", PURPLE: "#a371f7",
+};
 const KINDS = { NUMBER: "number", DATE: "date", TEXT: "text" };
 // Item facts that aren't project fields but show beside them; hideable like fields.
 const EXTRAS = [{ id: "milestone", name: "Milestone" }, { id: "subissues", name: "Sub-issues progress" }, { id: "parent", name: "Parent issue" }];
@@ -444,7 +450,7 @@ export class Projects {
     }
     if (i.milestone && !hidden.has("milestone")) out.push(this.tag(`${i.id}-ms`, t, { text: i.milestone, glyph: "milestone" }));
     if (i.subIssues && !hidden.has("subissues")) out.push(this.tag(`${i.id}-sub`, t, { text: `${i.subIssues.completed}/${i.subIssues.total}`, glyph: "done",
-      color: i.subIssues.completed === i.subIssues.total ? "#3fb950" : null }));
+      color: i.subIssues.completed === i.subIssues.total ? theme().ansi2 : null }));
     if (i.parent && !hidden.has("parent")) out.push(this.tag(`${i.id}-parent`, t, { text: `Parent #${i.parent}`, glyph: "issue" }));
     return out;
   }

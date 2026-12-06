@@ -65,12 +65,10 @@ const QUIET_MS = 15 * 60_000;
 // The bars rise once, on the first figures after the dialog opens.
 const RISE_MS = 350;
 
-// One color a project (palette()). Neighbours are told apart by color-blind eyes on the dialog's
-// surface. Green is left out: it is the "spare" level's color.
-const PALETTE = ["#5b8def", "#e3814f", "#8b7cf6", "#22a99a", "#b08d1e", "#d9649a"];
-// The sidebar's space-avatar colors (MARK in spaces-sidebar).
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-const GREEN = "#3fae6a";
+// One color a project (palette()), by theme color name so the dialog shows the same hues as the
+// rest of the app (local change: upstream had its own hex values here, slightly off the theme's).
+// Green (ansi2) is left out: it is the "spare" level's color.
+const PALETTE = ["ansi4", "ansi1", "ansi6", "ansi3", "ansi5"];
 
 // Type, px at zoom 1: words in the app's UI font, every figure in MONO.
 const MONO = "Geist Mono";
@@ -506,7 +504,8 @@ export default class Usage extends View {
   // green and not taken already.
   palette(rv) {
     const keys = (rv?.segKeys ?? this.snap?.claims ?? []).slice(0, COLORS);
-    const sig = `${this.version}|${keys.join("|")}|${[...this.links].join(",")}`;
+    const t = theme();
+    const sig = `${this.version}|${keys.join("|")}|${[...this.links].join(",")}|${t.ansi2}${t.ansi4}`;
     if (this.paint?.key === sig) return this.paint.colors;
     const avatars = shared("space.colors") ?? {};
     const colors = new Map();
@@ -514,10 +513,11 @@ export default class Usage extends View {
     for (const k of keys) {
       const id = this.links.get(k);
       const c = id ? avatars[id] : null;
-      const hex = c ? (c.startsWith("#") ? c : MARK[c]) : null;
-      if (hex && hex !== GREEN && !taken.has(hex)) { colors.set(k, hex); taken.add(hex); }
+      // A space's color is a theme color name (ansi1..6) or a custom "#rrggbb".
+      const hex = c ? (c.startsWith("#") ? c : t[c]) : null;
+      if (hex && hex !== t.ansi2 && !taken.has(hex)) { colors.set(k, hex); taken.add(hex); }
       else {
-        const pick = PALETTE.find((x) => !taken.has(x));
+        const pick = PALETTE.map((name) => t[name]).find((x) => !taken.has(x));
         if (pick) { colors.set(k, pick); taken.add(pick); }
       }
     }

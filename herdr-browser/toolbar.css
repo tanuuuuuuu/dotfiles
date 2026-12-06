@@ -1,6 +1,6 @@
 /* Herdr の見た目に合わせた暗い配色（--bg は Herdr の背景色。目印の色 #101217 とは 1 だけ違う）。
    高さは 30 + 34 = 64px（tabs.js の BAR と揃える） */
-:root { --bg: #101216; --fg: #c9d1d9; --dim: #8b949e; --accent: #6ca4f8; --line: #222326; --hover: #1a1c21; }
+:root { --bg: #101216; --fg: #eeeeef; --dim: #959698; --accent: #6ca4f8; --line: #26282c; --hover: #1d1f23; }
 * { box-sizing: border-box; }
 /* 窓もツールバーの下地も透明。色は #bar だけに塗るので、#bar の丸めた角の外側には下の Herdr が見える */
 html, body { background: transparent; margin: 0; height: 64px; overflow: hidden; color: var(--fg);

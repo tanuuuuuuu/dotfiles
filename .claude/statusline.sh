@@ -5,13 +5,14 @@ MODEL=$(echo "$input" | jq -r '.model.display_name')
 CURRENT_DIR=$(echo "$input" | jq -r '.workspace.current_dir')
 DISPLAY_DIR=$(echo "$CURRENT_DIR" | sed "s|^$HOME|~|")
 
-# 色の定義 (GitHub Dark テーマ)
-BLUE=$'\033[38;2;88;166;255m'
-GREEN=$'\033[38;2;63;185;80m'
-YELLOW=$'\033[38;2;210;153;34m'
-MAGENTA=$'\033[38;2;188;140;255m'
-RED=$'\033[38;2;248;81;85m'
-DIM=$'\033[38;2;74;88;92m'
+# 色の定義: ターミナルの 16 色（＝ターミナルのテーマの色）を番号で指定する。
+# 24bit の値を直に書くと、テーマの緑や黄と少しだけ違う色になり、画面の中でばらつく
+BLUE=$'\033[34m'
+GREEN=$'\033[32m'
+YELLOW=$'\033[33m'
+MAGENTA=$'\033[35m'
+RED=$'\033[31m'
+DIM=$'\033[90m'
 RESET=$'\033[0m'
 
 # 使用率に応じた色を返す (0-49:緑, 50-79:黄, 80-100:赤)

@@ -23,7 +23,8 @@ const SYNC = 60000;
 const FRESH = 60000;
 const MAX_AGE = 15 * 60000;
 const MISS_TTL = 6 * 3600000;
-const GITHUB = { open: "#3fb950", done: "#a371f7", skipped: "#8b949e" };
+// Local change: green and gray come from the theme, read when used. Purple stays GitHub's.
+const GITHUB = { get open() { return theme().ansi2; }, done: "#a371f7", get skipped() { return theme().muted; } };
 
 // Where the focused pane is, as the Changes panel finds it.
 function location(last) {

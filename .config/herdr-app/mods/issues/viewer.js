@@ -16,7 +16,9 @@ const LIST_TTL = 3600000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)(?:[/?#].*)?$/;
 // GitHub's own state colors, the same in every theme so they read as GitHub's.
-const GITHUB = { open: "#238636", done: "#8957e5", skipped: "#6e7681", link: "#4493f8" };
+// The fills go under white text in a badge or button, so they stay GitHub's own (the theme's
+// colors are too pale for that). Local change: the link color is the theme's accent, read when used.
+const GITHUB = { open: "#238636", done: "#8957e5", skipped: "#6e7681", closed: "#f85149", get link() { return theme().accent; } };
 const EMOJI = {
   "+1": "👍", "-1": "👎", laugh: "😄", hooray: "🎉", confused: "😕", heart: "❤️", rocket: "🚀", eyes: "👀",
   THUMBS_UP: "👍", THUMBS_DOWN: "👎", LAUGH: "😄", HOORAY: "🎉", CONFUSED: "😕", HEART: "❤️", ROCKET: "🚀", EYES: "👀",
@@ -54,7 +56,7 @@ function linkify(markdown, repo) {
 // gh says app/name for apps, the REST API name[bot]; GitHub shows the name with a bot badge.
 const login = (user) => user?.login ?? "ghost";
 const prState = (i) => i.state === "MERGED" ? { label: "Merged", color: COLOR.merged, glyph: "merge" }
-  : i.state === "CLOSED" ? { label: "Closed", color: COLOR.fail, glyph: "pull-closed" }
+  : i.state === "CLOSED" ? { label: "Closed", color: GITHUB.closed, glyph: "pull-closed" }
   : i.isDraft ? { label: "Draft", color: COLOR.draft, glyph: "draft" } : { label: "Open", color: GITHUB.open, glyph: "pull" };
 const shown = (name) => name.replace(/^app\//, "").replace(/\[bot\]$/, "");
 const bot = (name) => /^app\/|\[bot\]$/.test(name);
