@@ -1,11 +1,12 @@
-/* Herdr の見た目に合わせた暗い配色。高さは 30 + 34 = 64px（tabs.js の BAR と揃える） */
+/* Herdr の見た目に合わせた暗い配色（--bg は Herdr の背景色。目印の色 #101217 とは 1 だけ違う）。
+   高さは 30 + 34 = 64px（tabs.js の BAR と揃える） */
 :root { --bg: #101216; --fg: #c9d1d9; --dim: #8b949e; --accent: #6ca4f8; --line: #222326; --hover: #1a1c21; }
 * { box-sizing: border-box; }
-/* 上の 2 つの角を丸める（--radius は main から届く）。角の外側は透明で、下の Herdr が見える */
-html, body { background: transparent; }
-html, body { margin: 0; height: 64px; overflow: hidden; color: var(--fg);
+/* 窓もツールバーの下地も透明。色は #bar だけに塗るので、#bar の丸めた角の外側には下の Herdr が見える */
+html, body { background: transparent; margin: 0; height: 64px; overflow: hidden; color: var(--fg);
   font: 12px system-ui, -apple-system, sans-serif; user-select: none; cursor: default; }
-/* 背景と角丸は body ではなく中の箱（#bar）に付ける。body に背景を付けると、ブラウザの決まりで画面全体に塗り広げられ、角が丸くならない */
+/* 上の 2 つの角を丸める（--radius は tabs.js が送る状態から toolbar.js が設定する）。
+   背景と角丸は body ではなく中の箱（#bar）に付ける。body に背景を付けると、ブラウザの決まりで画面全体に塗り広げられ、角が丸くならない */
 #bar { height: 64px; overflow: hidden; background: var(--bg); border-radius: var(--radius, 0px) var(--radius, 0px) 0 0; }
 
 #tabrow { display: flex; height: 30px; align-items: stretch; border-bottom: 1px solid var(--line); }

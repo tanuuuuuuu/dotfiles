@@ -3,7 +3,7 @@
 const { WebContentsView, ipcMain, shell } = require("electron");
 const path = require("node:path");
 
-const BAR = 64; // ツールバーの高さ（タブの段 + アドレスの段）
+const BAR = 64; // ツールバーの高さ（タブの段 30 + アドレスの段 34）。toolbar.css の 64px と揃える
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 // 入力された文字を URL にする。search が true（アドレス欄）のときは、URL らしくなければ Google 検索にする
@@ -15,11 +15,13 @@ function toUrl(text, search) {
   return "https://www.google.com/search?q=" + encodeURIComponent(t);
 }
 
-function createTabs({ win, hidePane, showPane, onChange }) {
+// hidePane は Herdr の browser 列を畳む関数（最後のタブを閉じたときと、ツールバーの ⇥ で使う）。
+// 列を出す方は main.js が open のたびに行うので、ここでは受け取らない
+function createTabs({ win, hidePane, onChange }) {
   const tabs = [];
   let active = null, nextId = 1, pending = false;
   let radius = 0;     // 角の丸み（ポイント）。Herdr のレイアウトの設定に合わせて、列の mod が知らせてくる
-  let outside = null; // 角の外側の色（Herdr が塗っている色）
+  let outside = null; // 角の外側の色（Herdr が塗っている色。dock.js が実測して知らせてくる）
 
   // ツールバーも 1 枚の WebContentsView。中身は普通の HTML なので、Node の機能は一切触れないように閉じ込め、
   // preload.js が用意した小さな窓口（window.hb）からだけ main とやり取りさせる
@@ -34,18 +36,19 @@ function createTabs({ win, hidePane, showPane, onChange }) {
   // 角丸の仕組み（窓は透明）:
   //   上の 2 つの角 … ツールバーの HTML が CSS で丸める（角の外側は透明なので、下の Herdr が見える）
   //   下の 2 つの角 … ページの表示部品は角ごとに丸められない（丸めると 4 つ全部が丸くなり、ツールバーとの境目まで丸くなる）。
-  //                   そこで、角の形にくり抜いた小さな覆い（corner.html）を左下と右下に重ねる。
-  //                   覆いの色は、Herdr が角の外側に塗っている色（dock.js が実測して知らせてくる）
+  //                   そこで、角の形にくり抜いた小さな覆い（corner.html）を左下と右下に重ねる。覆いの色は outside。
+  // 覆いは「作る」（ここ）、「置く」（layout）、「中身を変える」（setCorners）の 3 か所で扱う
   const corner = (side) => {
     const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     view.setBackgroundColor("#00000000");
-    view.setVisible(false);
+    view.setVisible(false); // 丸みと色が分かるまでは出さない
     win.contentView.addChildView(view);
     return { side, view, loaded: "" };
   };
   const corners = [corner("left"), corner("right")];
   win.contentView.addChildView(toolbar);
 
+  // 窓の大きさに合わせて、ツールバー・ページ・角の覆いを並べ直す（表示中のタブ以外は見えなくする）
   function layout() {
     const [width, height] = win.getContentSize();
     toolbar.setBounds({ x: 0, y: 0, width, height: BAR });
@@ -53,27 +56,29 @@ function createTabs({ win, hidePane, showPane, onChange }) {
       t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
       t.view.setVisible(t === active);
     }
-    for (const c of corners) {
-      const on = radius > 0 && Boolean(outside);
-      c.view.setVisible(on);
-      if (!on) continue;
-      c.view.setBounds({ x: c.side === "left" ? 0 : width - radius, y: height - radius, width: radius, height: radius });
-      // 丸みと色は URL の # 以降で渡す（変わったときだけ読み込み直す）
-      const hash = `${c.side},${radius},${outside.slice(1)}`;
-      if (c.loaded !== hash) { c.loaded = hash; c.view.webContents.loadFile(path.join(__dirname, "corner.html"), { hash }).catch(() => {}); }
-    }
+    for (const c of corners) c.view.setBounds({ x: c.side === "left" ? 0 : width - radius, y: height - radius, width: radius, height: radius });
   }
 
   // 覆いを、後から足したページより手前に戻す（同じ部品を足し直すと、いちばん手前に移る）
   const raiseCorners = () => { for (const c of corners) win.contentView.addChildView(c.view); };
 
+  // 角の丸み（r）と外側の色（color）を受け取り、変わっていれば覆いを描き直す。dock.js が呼ぶ。
+  // 色はまだ測れていないとき null で来るので、そのときは前の色を使い続ける
   function setCorners(r, color) {
     const next = Math.max(0, Math.round(r || 0));
     if (next === radius && (color || outside) === outside) return;
     radius = next;
     outside = color || outside;
+    const on = radius > 0 && Boolean(outside);
+    for (const c of corners) {
+      c.view.setVisible(on);
+      if (!on) continue;
+      // 丸みと色は URL の # 以降で渡す（前と同じなら読み込み直さない）
+      const hash = `${c.side},${radius},${outside.slice(1)}`;
+      if (c.loaded !== hash) { c.loaded = hash; c.view.webContents.loadFile(path.join(__dirname, "corner.html"), { hash }).catch(() => {}); }
+    }
     layout();
-    sync();
+    sync(); // ツールバーにも radius を送る（上の 2 つの角を同じ丸みにするため）
   }
 
   // 状態が変わるたびにツールバーへ送る。1 回の操作で何度も変わることが多いので、まとめて 1 回にする
@@ -106,6 +111,8 @@ function createTabs({ win, hidePane, showPane, onChange }) {
       : new WebContentsView();
     const tab = { id: nextId++, view, wc: view.webContents, requested: url };
     const wc = view.webContents;
+    // 背景を塗らないページは白で表示するのがブラウザの決まり。窓は透明なので、ここで白を敷いておかないと
+    // 下の Herdr（暗い色）が透けて、黒い文字のページが読めなくなる
     view.setBackgroundColor("#ffffff");
     for (const ev of ["page-title-updated", "did-navigate", "did-navigate-in-page", "did-start-loading", "did-stop-loading"]) wc.on(ev, sync);
     wc.on("before-input-event", onKey);
@@ -167,7 +174,6 @@ function createTabs({ win, hidePane, showPane, onChange }) {
     const same = (u) => norm(u) === want || (!isRoot && norm(u).startsWith(want) && /^[/?]/.test(norm(u).slice(want.length)));
     const hit = tabs.find((t) => same(t.requested) || same(t.wc.getURL()));
     activate(hit || add(url));
-    showPane();
   }
 
   function navigate(text) {

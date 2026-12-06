@@ -8,7 +8,7 @@ set -eu
 # このスクリプトがシンボリックリンク経由で呼ばれても、本物の置き場所（main.js の隣）を見つける
 DIR=$(dirname "$(readlink -f "$0")")
 MAIN="$DIR/main.js"
-STATE="$HOME/.local/state/herdr-browser/state.json"
+STATE="$HOME/.local/state/herdr-browser/state.json" # main.js の STATE_DIR の中
 
 running() { pgrep -f "$MAIN" >/dev/null 2>&1; }
 

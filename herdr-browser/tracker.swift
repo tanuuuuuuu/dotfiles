@@ -1,5 +1,5 @@
 // Herdr の窓が「いま画面のどこにあるか」と「その手前にどの窓があるか」を見張り、変わったときだけ JSON を 1 行出す。
-// main.js がこのプログラムを子として起動し、標準出力を読む。
+// dock.js がこのプログラムを子として起動し、標準出力を読む（初回やこのファイルを変えたときは dock.js がコンパイルし直す）。
 //
 // なぜ Swift で別プログラムにするのか:
 // macOS の窓の一覧（CGWindowListCopyWindowInfo）は Electron/Node からは直接呼べない。
@@ -48,7 +48,7 @@ func reading() -> String {
 
 var last = ""
 while true {
-    // 親（main.js を動かす Electron）が死ぬと、親の番号が 1（launchd）に付け替わる。そうなったら自分も終わる
+    // 親（dock.js を動かす Electron）が死ぬと、親の番号が 1（launchd）に付け替わる。そうなったら自分も終わる
     if getppid() == 1 { exit(0) }
     let now = reading()
     if now != last { print(now); last = now }

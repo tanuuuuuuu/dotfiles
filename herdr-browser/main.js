@@ -1,8 +1,10 @@
 // herdr-browser: Herdr の窓の「browser」列の真上に、本物の Chromium の窓をぴったり重ねて表示する。
 // Herdr の mod は Web ページを埋め込めないので、別の窓を重ねて「埋め込まれているように見せる」作戦。
-//   - dock.js      … Herdr の窓を見張り、列の位置に窓を置く／隠す
-//   - calibrate.js … Herdr の画面写真から列の位置を実測する
-//   - tabs.js      … タブとツールバー
+// このファイルは起動・二重起動の防止・状態ファイルの書き出しだけを受け持ち、あとは次の部品に任せる:
+//   - dock.js       … Herdr の窓を見張り、列の位置に窓を置く／隠す（tracker.swift が Herdr の窓の位置を知らせる）
+//   - calibrate.js  … Herdr の画面写真から列の位置を実測する
+//   - tabs.js       … タブ、ツールバー（toolbar.html/.js/.css と preload.js）、下の角の覆い（corner.html/.js/.css）
+//   - Herdr の mod（~/.config/herdr-app/mods/browser-pane）… 列を目印の色で塗り、列の様子を slot.json に書く
 // 使い方は同じフォルダの herdr-browser（シェルスクリプト）を参照。
 const { app, BaseWindow, Menu } = require("electron");
 const { execFile, execFileSync } = require("node:child_process");
@@ -12,6 +14,8 @@ const path = require("node:path");
 const { createTabs } = require("./tabs");
 const { startDock } = require("./dock");
 
+// 状態のフォルダ。同じ場所を herdr-browser（シェルスクリプト）・browser-pane の mod・Claude のフック
+// （~/.claude/hooks/artifact-open-in-herdr.py）も使うので、変えるときは揃える
 const STATE_DIR = path.join(os.homedir(), ".local/state/herdr-browser");
 const STATE = path.join(STATE_DIR, "state.json");
 const LOG = path.join(STATE_DIR, "log.jsonl");
@@ -63,7 +67,8 @@ function start() {
     return herdrPath || "herdr-app";
   }
 
-  // Herdr の browser 列を出す／畳む。列が畳まれると mod が slot.json を書き換え、dock.js がそれを見て窓を隠す
+  // Herdr の browser 列を出す／畳む。列が畳まれると mod が slot.json を書き換え、dock.js がそれを見て窓を隠す。
+  // "browser" はレイアウト（~/.config/herdr-app/layouts/mine.json）での列の名前。mod の NODE と同じ
   function pane(show) {
     if (quitting && show) return;
     log({ event: show ? "pane-show" : "pane-hide" });
@@ -85,7 +90,8 @@ function start() {
 
   function handle({ verb, arg }) {
     try {
-      if (verb === "open" && arg) tabs.open(arg);
+      // open はどちらの形でも列を出す（既に出ていれば何も変わらない）
+      if (verb === "open" && arg) { tabs.open(arg); pane(true); }
       else if (verb === "open") { tabs.ensureTab(); pane(true); }
       else if (verb === "quit") app.quit();
       log({ event: "command", verb, arg });
@@ -134,8 +140,8 @@ function start() {
     // skipTransformProcessType: Dock に隠したアプリの種類を勝手に変えさせない（変わると Dock にアイコンが出る）
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 
-    tabs = createTabs({ win, hidePane: () => pane(false), showPane: () => pane(true), onChange });
-    win.on("resize", tabs.layout);
+    tabs = createTabs({ win, hidePane: () => pane(false), onChange });
+    win.on("resize", tabs.layout); // dock.js も位置を変えた直後に layout を呼ぶ（こちらは、それ以外の理由で大きさが変わったとき用）
     dock = startDock({ win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, log, onChange });
     handle(request);
   });
