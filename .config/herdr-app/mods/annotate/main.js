@@ -421,7 +421,7 @@ export default class Annotate extends View {
 
   // 選んだ箇所のすぐ下に出すコメント欄。外側を押すと閉じる（release）ので、ここでの押下は外へ伝えない
   box(t) {
-    return v_flex().id("comment-box").w_full().gap(6).p(5).rounded(8).border(1).border_color(t.accent).bg(t.background)
+    return v_flex().id("comment-box").w_full().gap(6).p(5).rounded(8).border(1).border_color(t.input).bg(t.background)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
       .on_drop((e, cx) => this.attach(e.paths, cx))
