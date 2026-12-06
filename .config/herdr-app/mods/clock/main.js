@@ -19,7 +19,7 @@ const two = (n) => String(n).padStart(2, "0");
 const MONO = () => settings()?.font_family ?? "JetBrains Mono";
 
 // 時刻の文字の大きさ、数字 1 桁ぶんの枠（その等幅数字が入る大きさ）、切り替わりにかける時間
-const TIME_PT = 28, DIGIT_W = 18, DIGIT_H = 34, ROLL_MS = 450;
+const TIME_PT = 24, DIGIT_W = 16, DIGIT_H = 30, ROLL_MS = 450;
 
 // 1 桁の数字。0〜9 を縦に並べた帯を枠の中に置き、見せたい数字の位置まで帯をずらす。
 // ずらす量（top）が変わると、アプリ側が自動で滑らかに動かす（transition）。
