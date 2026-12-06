@@ -72,6 +72,22 @@ test("Herdr がモーダルを出している間は隠す", () => {
   assert.equal(decide(m, { host, slot, now: 1000, rects, covered: false }).want, "show");
 });
 
+test("モーダルの有無がまだ分からない間（covered が null）も隠す", () => {
+  const { m, rects } = shownAt(0);
+  assert.equal(decide(m, { host, slot, now: 300, rects, covered: null }).want, "hide");
+  assert.equal(decide(m, { host, slot, now: 310, rects, covered: false }).want, "show");
+});
+
+test("実測に失敗したら、次の再挑戦の時刻までは頼まず、時刻が来たらまた頼む（あきらめない）", () => {
+  const rects = new Map();
+  let d = decide({ hostKey: null, since: 0 }, { host, slot, now: 0, rects, covered: false });
+  d = decide(d.m, { host, slot, now: 250, rects, covered: false });
+  assert.equal(d.want, "measure");
+  const failed = { ...d.m, failKey: d.key, fails: 99, retryAt: 5250 }; // 何度失敗していても、待つのは retryAt まで
+  assert.equal(decide(failed, { host, slot, now: 5249, rects, covered: false }).want, "hide");
+  assert.equal(decide(failed, { host, slot, now: 5250, rects, covered: false }).want, "measure");
+});
+
 test("findMark は目印の四角だけを返し、離れた所の同じ色の画素には引きずられない", () => {
   const width = 120, height = 90, bg = [0x10, 0x12, 0x16], mark = [0x10, 0x12, 0x17];
   const data = Buffer.alloc(width * height * 4);
