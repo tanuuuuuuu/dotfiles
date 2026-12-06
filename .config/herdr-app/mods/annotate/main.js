@@ -19,7 +19,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import { theme, appHome, exec, hc, focused, props, closeOverlay, checking, nextCommand, pickFiles, notify, window as appWindow } from "herdr";
 import { compose } from "./compose.js";
-import { cuts, slot, pieces } from "./split.js";
+import { cuts, slot, pieces, tables, sections } from "./split.js";
 
 const SCRIPT = () => `${appHome()}/mods/annotate/transcript.py`;
 // 画像の置き場。アプリのフォルダの中に写しを置く（画面に出せるのはアプリのフォルダの中の画像だけ。
@@ -434,6 +434,43 @@ export default class Annotate extends View {
       .child(this.dropzone(t, "inline"));
   }
 
+  // 発言の [from, to) の範囲を、選べる文章として描く。付けたコメントと選択中の箇所には印を塗る。
+  // literal: 表のセル用。中身が「#」や「-」で始まると見出しや箇条書きとして描かれて消えてしまうので、
+  // 頭に \ を足して文字のまま出す（足した 1 文字ぶん、位置をずらして数える）
+  prose(t, item, from, to, marks, pending, literal = false) {
+    const source = item.text.slice(from, to);
+    const pad = literal && /^(#{1,6}|[-*+>]|\d+[.)])(\s|$)/.test(source) ? 1 : 0;
+    let text = TextView.markdown(`text-${item.id}-${from}`, (pad ? "\\" : "") + source).selectable(true)
+      .on_selection_change((selection, cx) => this.select(item, selection, from - pad, cx));
+    for (const c of marks) {
+      if (c.start === null) continue;
+      const a = Math.max(c.start, from), b = Math.min(c.end, to);
+      if (a < b) text = text.highlight_range(a - from + pad, b - from + pad, t.accent + (c === pending ? "66" : "38"));
+    }
+    return text;
+  }
+
+  // 表。文章の部品が描く表は行が暗い色で塗られ、入力欄と見分けにくいので、自前で描く。
+  // 行は塗らず、線で区切る。見出しの行だけ薄く色を付ける。
+  // セルの中身は 1 つずつ選べる文章として描くので、表の中の文字にもコメントを付けられる。
+  // 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける
+  table(t, item, table, marks, pending) {
+    const columns = Math.max(...table.rows.map((row) => row.length));
+    const wide = (cell) => (cell ? [...item.text.slice(cell.from, cell.to)].reduce((n, ch) => n + (/[^\x00-\xff]/.test(ch) ? 2 : 1), 0) : 0);
+    const weight = Array.from({ length: columns }, (_, c) => Math.min(48, Math.max(4, ...table.rows.map((row) => wide(row[c])))));
+    return v_flex().w_full().rounded(6).border(1).border_color(t.border).overflow_hidden()
+      .children(table.rows.map((row, r) => h_flex().w_full().items_stretch()
+        .when(r === 0, (e) => e.bg(t.hover))
+        .when(r > 0, (e) => e.border_t(1).border_color(t.border))
+        .children(weight.map((grow, c) => {
+          const cell = row[c];
+          return div().flex_grow(grow).flex_basis(0).min_w(0).px(10).py(6)
+            .font_family(PROSE).text_size(13).text_color(t.foreground)
+            .when(c > 0, (e) => e.border_l(1).border_color(t.border))
+            .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(this.prose(t, item, cell.from, cell.to, marks, pending, true)));
+        }))));
+  }
+
   item(t, item, n) {
     if (item.role === "user") {
       // 自分の発言は、会話のどのあたりかを知る目印として薄く出す（コメントは付けない）。
@@ -448,16 +485,17 @@ export default class Annotate extends View {
     // 発言を、コメントやコメント欄を差し込む位置で分けて描く（split.js）
     const cutList = cuts(item.text);
     const below = (c) => slot(item.text, c.end, cutList);
+    const tableList = tables(item.text);
     const rows = [];
     for (const part of pieces(item.text, marks.map((c) => c.end))) {
-      let text = TextView.markdown(`text-${item.id}-${part.from}`, item.text.slice(part.from, part.to)).selectable(true)
-        .on_selection_change((selection, cx) => this.select(item, selection, part.from, cx));
-      for (const c of marks) {
-        if (c.start === null) continue;
-        const from = Math.max(c.start, part.from), to = Math.min(c.end, part.to);
-        if (from < to) text = text.highlight_range(from - part.from, to - part.from, t.accent + (c === pending ? "66" : "38"));
+      // 表だけは自前で描く（table）。それ以外は文章の部品に任せる（prose）
+      for (const section of sections(part.from, part.to, tableList)) {
+        if (section.table) rows.push(this.table(t, item, section.table, marks, pending));
+        else if (item.text.slice(section.from, section.to).trim()) {
+          rows.push(div().w_full().font_family(PROSE).text_size(13).text_color(t.foreground)
+            .child(this.prose(t, item, section.from, section.to, marks, pending)));
+        }
       }
-      rows.push(div().w_full().font_family(PROSE).text_size(13).text_color(t.foreground).child(text));
       for (const c of mine) if (below(c) === part.to) rows.push(this.card(t, c, this.comments.indexOf(c)));
       if (pending && below(pending) === part.to) rows.push(this.box(t));
     }

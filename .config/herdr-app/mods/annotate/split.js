@@ -45,3 +45,74 @@ export function pieces(text, ends) {
   }
   return out;
 }
+
+// ---- 表 ----
+// 文章の中の表（Markdown の | 区切り）を見つける。表だけは文章の部品に任せず自前で描くため
+// （部品が描く表は行が暗い色で塗られ、色を変えられない。入力欄と同じ色になって紛らわしい）。
+//
+// 返すのは [{ from, to, rows }]:
+//   from, to  表が文章の何文字目から何文字目までか（行の終わりの改行を含む）
+//   rows      行ごとのセルの並び。セルは { from, to }（前後の空白を除いた中身の位置。空のセルは from === to）
+//             1 行目が見出し。見出しの下の区切りの行（|---|---|）は含めない
+const ROW = /^\s*\|.*\|\s*$/;
+const RULE = /^\s*\|?(\s*:?-{1,}:?\s*\|)+\s*:?-*:?\s*$/;
+
+function cells(line, at) {
+  const out = [];
+  let start = null, code = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "\\") { i++; continue; }          // \| は区切りではない
+    if (ch === "`") { code = !code; continue; }   // `a|b` の中の | も区切りではない
+    if (ch !== "|" || code) continue;
+    if (start !== null) {
+      let from = start, to = i;
+      while (from < to && line[from] === " ") from++;
+      while (to > from && line[to - 1] === " ") to--;
+      out.push({ from: at + from, to: at + to });
+    }
+    start = i + 1;
+  }
+  return out;
+}
+
+export function tables(text) {
+  const out = [];
+  const lines = text.split("\n");
+  let fence = false, at = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && ROW.test(line) && RULE.test(lines[i + 1] ?? "")) {
+      const table = { from: at, to: at, rows: [cells(line, at)] };
+      let pos = at + line.length + 1 + lines[i + 1].length + 1, j = i + 2;
+      while (j < lines.length && ROW.test(lines[j])) {
+        table.rows.push(cells(lines[j], pos));
+        pos += lines[j].length + 1;
+        j++;
+      }
+      table.to = Math.min(pos, text.length);
+      out.push(table);
+      at = pos;
+      i = j - 1;
+      continue;
+    }
+    at += line.length + 1;
+  }
+  return out;
+}
+
+// 範囲 [from, to) を、表とそれ以外の文章に分ける。返すのは [{ from, to, table? }]（table があれば表）
+export function sections(from, to, tableList) {
+  const out = [];
+  let at = from;
+  for (const table of tableList) {
+    if (table.from < from || table.to > to) continue;
+    if (table.from > at) out.push({ from: at, to: table.from });
+    out.push({ from: table.from, to: table.to, table });
+    at = table.to;
+  }
+  if (to > at) out.push({ from: at, to });
+  return out;
+}
+
