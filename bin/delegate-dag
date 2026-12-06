@@ -29,9 +29,11 @@ model は、そのタスクをやる予定のモデル（メインセッショ�
 Agent ツールの description が「Task 1 ...」のようにタスクの id で始まるものを、そのタスクの担当とみなす。
 記録が無いタスク（メインセッション自身がやる作業など）は、計画の status をそのまま使う。
 
-どの記録を数えるか: 計画を登録したプロジェクトの中で、計画の登録より後に起動されたサブエージェント。
-セッションでは絞らない（会話を再開するとセッションの ID が変わり、前後の記録が別のフォルダに分かれるため）。
-同じ題名（title）で登録し直すと同じ計画の更新として扱い、最初の登録時刻を保つ。題名を変えると新しい計画になる。
+どの記録を数えるか: 計画を登録した会話（セッション）が、計画の登録より後に起動したサブエージェント。
+同じリポジトリで別のセッションが同じ id（Task 1 など）を使っていても混ざらない。
+会話を再開・分岐するとセッションの ID が変わるので、ID そのものではなく「どの会話の続きか」で束ねる
+（記録の derived-from をさかのぼる。/clear の後は新しい会話として扱う）。
+同じ会話で同じ題名（title）を登録し直すと同じ計画の更新として扱い、最初の登録時刻を保つ。題名を変えると新しい計画になる。
 """
 import argparse
 import hashlib
@@ -212,14 +214,56 @@ def session_model(log):
         return None
 
 
+def parent_session(log):
+    """このセッションが別のセッションの続き（再開・分岐）なら、元のセッションの id。新しい会話なら None。
+
+    記録の derived-from に、元になったセッションと経緯（via）が並ぶ。/clear を挟んだ相手は続きとみなさない。
+    記録は途中で書き足されるので、いちばん後ろのものを読む。
+    """
+    try:
+        data = log.read_bytes()
+    except OSError:
+        return None
+    at = data.rfind(b'"type":"derived-from"')
+    if at < 0:
+        return None
+    end = data.find(b"\n", at)
+    try:
+        chain = json.loads(data[data.rfind(b"\n", 0, at) + 1:end if end > 0 else None]).get("sessions") or []
+    except ValueError:
+        return None
+    cleared = {s.get("id") for s in chain if s.get("via") == "clear"}
+    parents = [s["id"] for s in chain if s.get("id") and s["id"] != log.stem and s["id"] not in cleared]
+    return parents[-1] if parents else None
+
+
+def conversation(log):
+    """そのセッションが属する会話の id（続きをさかのぼった、最初のセッションの id）。"""
+    for _ in range(20):
+        parent = parent_session(log)
+        if not parent:
+            break
+        if not log.with_name(f"{parent}.jsonl").exists():
+            return parent  # 元の記録が消えていても、同じ続きどうしは同じ値になる
+        log = log.with_name(f"{parent}.jsonl")
+    return log.stem
+
+
 RECENT = 40  # 版を補うために見る、古い記録の数
 
 
-def read_agents(project, since):
+def read_agents(project, since, talk):
     """サブエージェントの記録を読む。
 
-    返すもの: (since より後に起動されたエージェントの一覧, 呼び名 → 最近動いた正式な ID の対応)
+    返すもの: (会話 talk が since より後に起動したエージェントの一覧, 呼び名 → 最近動いた正式な ID の対応)
     """
+    talks = {}  # セッションの id → 会話の id
+
+    def talk_of(session):
+        if session not in talks:
+            talks[session] = conversation(Path(project) / f"{session}.jsonl")
+        return talks[session]
+
     records = []
     for meta in Path(project).glob("*/subagents/agent-*.meta.json"):
         try:
@@ -239,7 +283,7 @@ def read_agents(project, since):
         found = MODEL_ID.match(model or "")
         if found:
             known.setdefault(found[1], model)
-        if started >= since:
+        if started >= since and talk_of(log.parent.parent.name) == talk:
             agents.append({"description": m.get("description", ""), "model": model,
                            "finished": bool(m.get("finished")), "started": started, "last": last})
     return agents, known
@@ -256,25 +300,30 @@ def stored_plans():
     return sorted(plans, key=lambda fp: fp[1].get("updated", 0), reverse=True)
 
 
-def cmd_plan(_args):
+def session_log():
+    """いまの Claude Code セッションの記録。その置き場のフォルダがプロジェクトを表す。無ければ None。"""
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if not session:
-        sys.exit("CLAUDE_CODE_SESSION_ID がありません（Claude Code の中から実行してください）")
+    logs = list(CLAUDE_DIR.glob(f"projects/*/{session}.jsonl")) if session else []
+    return logs[0] if logs else None
+
+
+def cmd_plan(_args):
+    log = session_log()
+    if not log:
+        sys.exit("いまのセッションの記録が見つかりません（Claude Code の中から実行してください）")
     try:
         plan = check_plan(json.load(sys.stdin))
     except ValueError as e:
         sys.exit(f"計画を登録できません: {e}")
-    logs = list(CLAUDE_DIR.glob(f"projects/*/{session}.jsonl"))
-    if not logs:
-        sys.exit(f"このセッションの記録が見つかりません: {session}")
-    project = str(logs[0].parent)
+    session, project = log.stem, str(log.parent)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     now = time.time()
-    # 同じプロジェクト・同じ題名の計画があれば、その更新として扱う（最初の登録時刻を保つ）
-    same = [(f, p) for f, p in stored_plans() if p.get("project") == project and p.get("title") == plan["title"]]
+    # 同じ会話・同じ題名の計画があれば、その更新として扱う（最初の登録時刻を保つ）
+    talk = conversation(log)
+    same = [(f, p) for f, p in stored_plans() if p.get("conversation") == talk and p.get("title") == plan["title"]]
     path, created = (same[0][0], same[0][1].get("created", now)) if same else (STATE_DIR / f"{int(now)}-{session[:8]}.json", now)
-    plan.update(project=project, terminal=os.environ.get("HC_TERMINAL_ID"), cwd=os.getcwd(),
-                planner=session_model(logs[0]), created=created, updated=now)
+    plan.update(project=project, conversation=talk, terminal=os.environ.get("HC_TERMINAL_ID"), cwd=os.getcwd(),
+                planner=session_model(log), created=created, updated=now)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(plan, ensure_ascii=False, indent=2))
     tmp.replace(path)
@@ -301,10 +350,12 @@ def cmd_progress(args):
     m = re.fullmatch(r"(\d+)/(\d+)", args.ratio)
     if not m or int(m[2]) < 1 or int(m[1]) > int(m[2]):
         sys.exit("進み具合は「終えた数/全体の数」で書いてください（例: 2/5）")
-    # そのタスクを含む計画のうち、同じターミナルで登録されたものを優先し、新しいものを選ぶ
-    terminal = os.environ.get("HC_TERMINAL_ID")
+    # そのタスクを含む計画のうち、同じ会話で登録されたもの、次に同じターミナルのものを優先し、新しいものを選ぶ。
+    # 別のセッションの計画にも同じ id（Task 1 など）があるので、新しさだけでは選ばない
+    terminal, log = os.environ.get("HC_TERMINAL_ID"), session_log()
+    talk = conversation(log) if log else None
     found = [(f, p) for f, p in stored_plans() if any(t["id"] == args.task for t in p["tasks"])]
-    found.sort(key=lambda fp: fp[1].get("terminal") == terminal, reverse=True)
+    found.sort(key=lambda fp: (fp[1].get("conversation") == talk, fp[1].get("terminal") == terminal), reverse=True)
     if not found:
         sys.exit(f"「{args.task}」というタスクのある計画が見つかりません")
     folder = progress_dir(found[0][0])
@@ -325,7 +376,7 @@ def cmd_status(args):
         print(json.dumps({"plan": None}))
         return
     path, plan = plans[0]  # 新しく更新されたものを使う
-    agents, known = read_agents(plan["project"], plan["created"] - 5)
+    agents, known = read_agents(plan["project"], plan["created"] - 5, plan["conversation"])
     planner = MODEL_ID.match(plan.get("planner") or "")
     if planner:
         known[planner[1]] = plan["planner"]  # メインセッションのモデルは、記録より確かなのでこちらを使う

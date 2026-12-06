@@ -1,5 +1,7 @@
 """bin/delegate-dag の判断ロジックのテスト。実行: python3 -m unittest discover tests"""
+import json
 import sys
+import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -99,6 +101,41 @@ class Join(unittest.TestCase):
         # 依存の無いタスクは「計画を立てる」につながり、全体が 1 列ずつ右へずれる
         self.assertEqual({t["id"]: (t["layer"], t["needs"]) for t in tasks[1:]},
                          {"A": (1, [dag.ROOT]), "B": (2, ["A"]), "C": (3, ["A", "B"])})
+
+
+class Sessions(unittest.TestCase):
+    """同じリポジトリの別のセッションと混ざらないこと、再開・分岐した続きは同じ会話として束ねること"""
+
+    def setUp(self):
+        self.project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def session(self, sid, derived=None):
+        """セッションの記録と、そのセッションが起動したサブエージェント「Task 1 <sid>」を 1 つ作る"""
+        lines = [{"type": "user"}]
+        if derived:
+            lines.append({"type": "derived-from", "sessions": [{"id": i, "via": v} for i, v in derived]})
+        # Claude Code の記録と同じく、空白を入れない形で書く
+        (self.project / f"{sid}.jsonl").write_text("\n".join(json.dumps(x, separators=(",", ":")) for x in lines) + "\n")
+        folder = self.project / sid / "subagents"
+        folder.mkdir(parents=True)
+        (folder / "agent-x.meta.json").write_text(json.dumps({"description": f"Task 1 {sid}", "model": "sonnet"}))
+        (folder / "agent-x.jsonl").write_text("")
+
+    def test_conversation_follows_resume_and_fork_but_not_clear(self):
+        self.session("a")
+        self.session("b", [("a", "fork")])                   # a の分岐
+        self.session("c", [("a", "fork"), ("b", "resume")])  # b の再開（その b は a の続き）
+        self.session("d", [("c", "clear")])                  # /clear の後は新しい会話
+        self.session("e", [("d", "clear"), ("d", "compact"), ("e", "compact")])  # 自分の要約は続きの印ではない
+        got = {s: dag.conversation(self.project / f"{s}.jsonl") for s in "abcde"}
+        self.assertEqual(got, {"a": "a", "b": "a", "c": "a", "d": "d", "e": "e"})
+
+    def test_agents_of_other_sessions_are_not_counted(self):
+        self.session("a")
+        self.session("b", [("a", "resume")])
+        self.session("other")  # 同じリポジトリで動いている別のセッション
+        agents, _ = dag.read_agents(self.project, since=0, talk="a")
+        self.assertEqual(sorted(a["description"] for a in agents), ["Task 1 a", "Task 1 b"])
 
 
 if __name__ == "__main__":
