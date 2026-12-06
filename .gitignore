@@ -18,8 +18,6 @@ token.json
 .claude/tmp/
 .claude/skills/synced/
 .claude/skills/.trash/
-# terminal-browser が自分で置くスキルへのリンク（リンク先は Homebrew の版番号入りの場所）
-.claude/skills/terminal-browser
 
 # Herdr アプリ: ~/.config/herdr-app をフォルダごとリンクしている。
 # 中身の大半はアプリが書く同梱ファイルと状態なので、自分の設定だけを追跡する。
@@ -54,6 +52,9 @@ token.json
 !.config/herdr-app/mods/browser-link/
 # browser-pane: 自作。アプリ内のブラウザを重ねる列（位置の目印と、出し入れの通知）
 !.config/herdr-app/mods/browser-pane/
+
+# herdr-browser: npm で入れる Electron 本体（約 250MB）。setup.sh が npm install で入れ直す
+herdr-browser/node_modules/
 # アプリが mod フォルダに自動で置く型定義と補完設定。動作には不要
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json

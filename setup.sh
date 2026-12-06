@@ -125,11 +125,9 @@ if [ -d ~/.config/herdr-app ] && [ ! -L ~/.config/herdr-app ]; then
 fi
 ln -sfn "$DOTFILES_DIR/.config/herdr-app" ~/.config/herdr-app
 
-# terminal-browser（Herdr アプリ内ブラウザ）も、自分で設定を書き換えるのでフォルダ単位でリンクする
-if [ -d ~/.config/terminal-browser ] && [ ! -L ~/.config/terminal-browser ]; then
-    rm -rf ~/.config/terminal-browser
-fi
-ln -sfn "$DOTFILES_DIR/.config/terminal-browser" ~/.config/terminal-browser
+# herdr-browser（Herdr アプリの中に重ねて表示するブラウザ）が使う Electron を入れる。
+# npm install は部品の一覧を入れるだけなので、Electron 本体（実行ファイル、約 250MB）は install.js で別に取ってくる
+(cd "$DOTFILES_DIR/herdr-browser" && npm install && node node_modules/electron/install.js)
 
 # raycast script-commandsはディレクトリ全体をシンボリックリンク
 if [ -d ~/.config/raycast/script-commands ] && [ ! -L ~/.config/raycast/script-commands ]; then

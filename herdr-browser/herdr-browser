@@ -12,19 +12,16 @@ STATE="$HOME/.local/state/herdr-browser/state.json" # main.js の STATE_DIR の�
 
 running() { pgrep -f "$MAIN" >/dev/null 2>&1; }
 
-# 使う Electron を探す。npm の部品は入れない方針なので、手元にある Electron 本体を借りる
+# 使う Electron を探す。ふだんは、このフォルダで npm install して入れたもの（版は package.json で固定）。
+# 入れ方: npm install && node node_modules/electron/install.js（dotfiles の setup.sh が実行する）
 electron() {
   if [ -n "${HERDR_BROWSER_ELECTRON:-}" ]; then echo "$HERDR_BROWSER_ELECTRON"; return; fi
-  local_bin="$DIR/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
-  if [ -x "$local_bin" ]; then echo "$local_bin"; return; fi
-  # terminal-browser（Homebrew の cask）に同梱されている素の Electron。複数の版があれば一番新しいもの
-  ls -d /opt/homebrew/Caskroom/terminal-browser/*/terminal-browser/electron/terminal-browser.app/Contents/MacOS/terminal-browser 2>/dev/null |
-    sort -V | tail -n 1
+  echo "$DIR/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
 }
 
 launch() {
   bin=$(electron)
-  if [ -z "$bin" ] || [ ! -x "$bin" ]; then echo "herdr-browser: Electron が見つからない (HERDR_BROWSER_ELECTRON で指定できる)" >&2; exit 1; fi
+  if [ -z "$bin" ] || [ ! -x "$bin" ]; then echo "herdr-browser: Electron が見つからない。$DIR で npm install && node node_modules/electron/install.js を実行する（HERDR_BROWSER_ELECTRON でも指定できる）" >&2; exit 1; fi
   # 端末を閉じても生き残るよう、切り離して裏で動かす。既に動いていれば、この起動は引数を渡してすぐ終わる
   nohup "$bin" "$MAIN" "$@" >/dev/null 2>&1 &
 }

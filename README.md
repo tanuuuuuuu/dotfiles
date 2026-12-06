@@ -37,7 +37,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 ├── Brewfile               # Homebrew パッケージ
 ├── setup.sh               # セットアップスクリプト
 ├── macos.sh               # macOS 設定用スクリプト
-├── herdr-browser/         # Herdr アプリの中に重ねて表示するブラウザ（Electron。mod browser-pane / browser-link から使う）
+├── herdr-browser/         # Herdr アプリの中に重ねて表示するブラウザ（Electron は npm で入れる。mod browser-pane / browser-link から使う）
 │
 ├── .config/               # ~/.config/ にリンク
 │   ├── ghostty/           # ターミナル設定
@@ -48,7 +48,6 @@ macOS 用の個人設定ファイル管理リポジトリ。
 │   ├── nvim/              # Neovim 設定
 │   ├── mise/              # ランタイム管理設定
 │   ├── positron/          # Positron 設定（macOS 固有パスへリンク）
-│   ├── terminal-browser/  # terminal-browser 設定（フォルダごとリンク）
 │   ├── raycast/           # Raycast スクリプト
 │   ├── starship.toml      # プロンプト設定
 │   └── uv/                # Python パッケージ管理設定

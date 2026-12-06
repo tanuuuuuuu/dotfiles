@@ -1,0 +1,13 @@
+{
+  "name": "herdr-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Herdr アプリの browser 列に重ねて表示するブラウザ（Electron）",
+  "main": "main.js",
+  "scripts": {
+    "test": "node --test test.js"
+  },
+  "dependencies": {
+    "electron": "45.5.0"
+  }
+}

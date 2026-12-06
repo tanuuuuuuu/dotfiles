@@ -53,7 +53,6 @@ cask "quarto"
 cask "raindropio"
 cask "raycast"
 cask "slack"
-cask "terminal-browser"  # 同梱の Electron を herdr-browser（Herdr アプリ内ブラウザ）が借りて動く。terminal-browser 自体は使っていない
 cask "transmit"
 cask "raspberry-pi-imager"
 brew "wget"
