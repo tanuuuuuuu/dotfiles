@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <!-- 外部のスクリプトや画像を一切読まない、と宣言しておく（ツールバーは自前のファイルだけで完結する） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <link rel="stylesheet" href="toolbar.css">
+</head>
+<body>
+  <div id="tabrow">
+    <div id="tabs" role="tablist"></div>
+    <button id="new" class="icon" title="新しいタブ (⌘T)" aria-label="新しいタブ">+</button>
+  </div>
+  <div id="navrow">
+    <button id="back" class="icon" title="戻る (⌘[)" aria-label="戻る">‹</button>
+    <button id="forward" class="icon" title="進む (⌘])" aria-label="進む">›</button>
+    <button id="reload" class="icon" title="再読み込み (⌘R)" aria-label="再読み込み">↻</button>
+    <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="アドレスまたは検索語 (⌘L)">
+    <button id="external" class="icon" title="既定のブラウザで開く" aria-label="既定のブラウザで開く">↗</button>
+    <button id="hide" class="icon" title="ブラウザの列を閉じる" aria-label="ブラウザの列を閉じる">⇥</button>
+  </div>
+  <script src="toolbar.js"></script>
+</body>
+</html>

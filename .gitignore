@@ -50,8 +50,10 @@ token.json
 !.config/herdr-app/mods/github-button/
 # clock: 自作。サイドバーのデジタル時計と集中タイマー
 !.config/herdr-app/mods/clock/
-# browser-link: 自作。決めたサイトのリンクをアプリ内のブラウザ（terminal-browser）で開く
+# browser-link: 自作。決めたサイトのリンクをアプリ内のブラウザ（~/dotfiles/herdr-browser）で開く
 !.config/herdr-app/mods/browser-link/
+# browser-pane: 自作。アプリ内のブラウザを重ねる列（位置の目印と、出し入れの通知）
+!.config/herdr-app/mods/browser-pane/
 # アプリが mod フォルダに自動で置く型定義と補完設定。動作には不要
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json

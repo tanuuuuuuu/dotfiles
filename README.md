@@ -22,7 +22,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 |                | Claude Code                | コーディングエージェント              |
 |                | herdr                      | AIエージェント用ターミナルマルチプレクサ |
 |                | Herdr アプリ               | herdr のデスクトップアプリ版          |
-|                | terminal-browser           | Herdr アプリ内で使うブラウザ          |
+|                | herdr-browser（自作）      | Herdr アプリ内で使うブラウザ          |
 |                | lazygit                    | git 操作 TUI                          |
 |                | git-delta                  | git diff の色付け（pager）            |
 |                | yazi                       | ファイルマネージャ TUI                |
@@ -37,6 +37,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 ├── Brewfile               # Homebrew パッケージ
 ├── setup.sh               # セットアップスクリプト
 ├── macos.sh               # macOS 設定用スクリプト
+├── herdr-browser/         # Herdr アプリの中に重ねて表示するブラウザ（Electron。mod browser-pane / browser-link から使う）
 │
 ├── .config/               # ~/.config/ にリンク
 │   ├── ghostty/           # ターミナル設定

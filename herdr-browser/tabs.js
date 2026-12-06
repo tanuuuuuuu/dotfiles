@@ -1,0 +1,205 @@
+// タブとツールバー。タブ 1 枚 = WebContentsView（ページを 1 つ表示する部品）1 つ。
+// 全タブを窓に載せておき、表示中のタブ以外は見えなくしておく（切り替えが速く、裏のページも生きたまま）。
+const { WebContentsView, ipcMain, shell } = require("electron");
+const path = require("node:path");
+
+const BAR = 64; // ツールバーの高さ（タブの段 + アドレスの段）
+const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+// 入力された文字を URL にする。search が true（アドレス欄）のときは、URL らしくなければ Google 検索にする
+function toUrl(text, search) {
+  const t = text.trim();
+  if (/^[a-z][\w+.-]*:\/\//i.test(t) || /^(about|data|mailto):/i.test(t)) return t;
+  if (/^localhost(:\d+)?(\/|$)/.test(t)) return "http://" + t; // 手元の開発用サーバーはたいてい https ではない
+  if (!search || (!/\s/.test(t) && t.includes("."))) return "https://" + t;
+  return "https://www.google.com/search?q=" + encodeURIComponent(t);
+}
+
+function createTabs({ win, hidePane, showPane, onChange }) {
+  const tabs = [];
+  let active = null, nextId = 1, pending = false;
+
+  // ツールバーも 1 枚の WebContentsView。中身は普通の HTML なので、Node の機能は一切触れないように閉じ込め、
+  // preload.js が用意した小さな窓口（window.hb）からだけ main とやり取りさせる
+  const toolbar = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, "preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  toolbar.setBackgroundColor("#101216");
+  toolbar.webContents.loadFile(path.join(__dirname, "toolbar.html"));
+  toolbar.webContents.on("did-finish-load", () => sync());
+  toolbar.webContents.on("before-input-event", onKey);
+  win.contentView.addChildView(toolbar);
+
+  function layout() {
+    const [width, height] = win.getContentSize();
+    toolbar.setBounds({ x: 0, y: 0, width, height: BAR });
+    for (const t of tabs) {
+      t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
+      t.view.setVisible(t === active);
+    }
+  }
+
+  // 状態が変わるたびにツールバーへ送る。1 回の操作で何度も変わることが多いので、まとめて 1 回にする
+  function sync() {
+    if (pending) return;
+    pending = true;
+    setImmediate(() => {
+      pending = false;
+      if (toolbar.webContents.isDestroyed()) return; // 終了の途中
+      const wc = active?.wc;
+      toolbar.webContents.send("state", {
+        tabs: tabs.map((t) => ({ id: t.id, title: title(t), active: t === active, loading: t.wc.isLoading() })),
+        url: wc ? shownUrl(wc.getURL()) : "",
+        canBack: !!wc?.navigationHistory.canGoBack(),
+        canForward: !!wc?.navigationHistory.canGoForward(),
+      });
+      onChange();
+    });
+  }
+  const shownUrl = (u) => (u === "about:blank" ? "" : u);
+  const title = (t) => t.wc.getTitle() || shownUrl(t.wc.getURL()) || "新しいタブ";
+
+  // adopt: window.open で開かれたとき、Electron が用意した中身（webContents）をそのまま引き取る。
+  // 自分で新しく作ると「開いた側のページ（opener）」とのつながりが切れ、
+  // ポップアップでログインして結果を元のページへ返す方式（Google ログインなど）が動かなくなる
+  function add(url, adopt) {
+    const view = adopt
+      ? new WebContentsView({ webContents: adopt.webContents, webPreferences: adopt.webPreferences })
+      : new WebContentsView();
+    const tab = { id: nextId++, view, wc: view.webContents, requested: url };
+    const wc = view.webContents;
+    view.setBackgroundColor("#ffffff");
+    for (const ev of ["page-title-updated", "did-navigate", "did-navigate-in-page", "did-start-loading", "did-stop-loading"]) wc.on(ev, sync);
+    wc.on("before-input-event", onKey);
+    wc.setWindowOpenHandler(() => ({
+      action: "allow",
+      createWindow: (options) => { const t = add(null, options); activate(t); return t.wc; },
+    }));
+    // ページ自身が window.close() した（ログイン用のポップアップが用済みになった等）ときはタブを片付ける
+    // （終了の途中で窓ごと壊されるときは、片付ける先がもう無いので何もしない）
+    wc.on("destroyed", () => { if (!win.isDestroyed()) remove(tab); });
+    tabs.push(tab);
+    win.contentView.addChildView(view);
+    if (url) wc.loadURL(url).catch(() => {}); // 読み込み失敗はページ側にエラー表示が出るので、ここでは握りつぶす
+    layout();
+    sync();
+    return tab;
+  }
+
+  function activate(tab, focus) {
+    if (!tab) return;
+    active = tab;
+    layout();
+    sync();
+    if (focus) tab.wc.focus();
+  }
+
+  function remove(tab) {
+    const i = tabs.indexOf(tab);
+    if (i < 0) return;
+    tabs.splice(i, 1);
+    if (active === tab) active = tabs[Math.min(i, tabs.length - 1)] || null;
+    // ページ側が先に壊れていると、窓から外す処理が例外を投げることがある。外せなくても困らないので無視する
+    try { win.contentView.removeChildView(tab.view); } catch {}
+    if (!tab.wc.isDestroyed()) tab.wc.close();
+    layout();
+    sync();
+    if (tabs.length === 0) hidePane(); // 最後のタブを閉じたら列ごと畳む（プロセスは残して次の open を速くする）
+  }
+
+  function newTab() {
+    activate(add(null));
+    focusAddress();
+  }
+
+  function focusAddress() {
+    toolbar.webContents.focus();
+    toolbar.webContents.send("focus-address");
+  }
+
+  // herdr-browser open <url>: 同じページのタブがあればそれを前に出し、無ければ新しいタブで開く
+  function open(text) {
+    const url = toUrl(text, false);
+    const norm = (u) => (u || "").replace(/#.*$/, "").replace(/\/$/, "");
+    const want = norm(url);
+    // サイトのトップ（パスが / だけ）は完全一致のときだけ同じとみなす。そうしないと
+    // 「トップを開いて」と頼んだのに、同じサイトの別ページのタブが選ばれてしまう
+    const isRoot = new URL(url).pathname === "/";
+    const same = (u) => norm(u) === want || (!isRoot && norm(u).startsWith(want) && /^[/?]/.test(norm(u).slice(want.length)));
+    const hit = tabs.find((t) => same(t.requested) || same(t.wc.getURL()));
+    activate(hit || add(url));
+    showPane();
+  }
+
+  function navigate(text) {
+    if (!active) activate(add(null));
+    active.wc.loadURL(toUrl(text, true)).catch(() => {});
+    active.wc.focus();
+  }
+
+  function step(delta) {
+    if (tabs.length) activate(tabs[(tabs.indexOf(active) + delta + tabs.length) % tabs.length], true);
+  }
+
+  function zoom(dir) {
+    const wc = active?.wc;
+    if (!wc) return;
+    const cur = wc.getZoomFactor();
+    const next = dir === 0 ? 1 : dir > 0 ? ZOOMS.find((z) => z > cur + 0.001) : [...ZOOMS].reverse().find((z) => z < cur - 0.001);
+    if (next) wc.setZoomFactor(next);
+  }
+
+  const history = (fn) => { const h = active?.wc.navigationHistory; if (h) fn(h); };
+
+  // ショートカットキー。メニューに登録する方法もあるが、Dock に出ない補助アプリでは
+  // メニューのキーが効く条件がややこしいので、各ページに届くキー入力を直接見て処理する。
+  // preventDefault() すると、そのキーはページには届かない
+  function onKey(event, input) {
+    if (input.type !== "keyDown") return;
+    const c = input.code, cmd = input.meta && !input.control && !input.alt, shift = input.shift;
+    let act = null;
+    if (cmd && !shift && c === "KeyT") act = newTab;
+    else if (cmd && !shift && c === "KeyW") act = () => active && remove(active);
+    else if (cmd && !shift && c === "KeyL") act = focusAddress;
+    else if (cmd && !shift && c === "KeyR") act = () => active?.wc.reload();
+    else if (cmd && !shift && c === "BracketLeft") act = () => history((h) => h.goBack());
+    else if (cmd && !shift && c === "BracketRight") act = () => history((h) => h.goForward());
+    else if ((cmd && shift && c === "BracketRight") || (input.control && !shift && c === "Tab")) act = () => step(1);
+    else if ((cmd && shift && c === "BracketLeft") || (input.control && shift && c === "Tab")) act = () => step(-1);
+    else if (cmd && /^Digit[1-9]$/.test(c)) {
+      const n = Number(c.slice(5));
+      act = () => activate(n === 9 ? tabs.at(-1) : tabs[n - 1], true); // 9 は Chrome と同じく「最後のタブ」
+    } else if (cmd && c === "Equal") act = () => zoom(1);
+    else if (cmd && c === "Minus") act = () => zoom(-1);
+    else if (cmd && c === "Digit0") act = () => zoom(0);
+    if (act) { event.preventDefault(); act(); }
+  }
+
+  // ツールバーからの依頼。送り主がツールバー本人であることを確かめてから実行する
+  ipcMain.on("toolbar", (e, cmd, arg) => {
+    if (e.sender !== toolbar.webContents) return;
+    const wc = active?.wc;
+    const actions = {
+      activate: () => activate(tabs.find((t) => t.id === arg), true),
+      close: () => remove(tabs.find((t) => t.id === arg)),
+      new: newTab,
+      back: () => history((h) => h.goBack()),
+      forward: () => history((h) => h.goForward()),
+      reload: () => wc?.reload(),
+      navigate: () => navigate(String(arg || "")),
+      external: () => wc && /^https?:/.test(wc.getURL()) && shell.openExternal(wc.getURL()),
+      hidePane,
+      focusPage: () => wc?.focus(),
+    };
+    actions[cmd]?.();
+  });
+
+  return {
+    open, layout,
+    // URL なしで呼ばれたとき用: タブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
+    ensureTab: () => { if (!tabs.length) activate(add(null)); },
+    list: () => tabs.map((t) => ({ id: t.id, url: t.wc.getURL(), title: title(t), active: t === active })),
+  };
+}
+
+module.exports = { createTabs, toUrl };

@@ -405,6 +405,19 @@
                   "background": "border"
                 },
                 {
+                  "id": "browser",
+                  "type": "block",
+                  "content": {
+                    "mod": "browser-pane"
+                  },
+                  "size": {
+                    "px": 560
+                  },
+                  "min": 320,
+                  "max": 1400,
+                  "hidden": true
+                },
+                {
                   "id": "panel",
                   "type": "column",
                   "children": [
