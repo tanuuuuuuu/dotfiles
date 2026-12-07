@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "ショートカット",
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.9,
+    "height": 0.9
+  },
+  "palette": [
+    {
+      "title": "ショートカット一覧",
+      "command": "mod.open",
+      "args": {
+        "name": "shortcuts"
+      },
+      "group": "App",
+      "words": "shortcuts keys keybinds help cheat sheet キー 一覧 ヘルプ"
+    }
+  ]
+}
