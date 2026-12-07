@@ -12,7 +12,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, setAgentOrder } from "herdr";
 import { mark, programTab, CHANGED } from "./agents.js";
 import { ROW, MOD, URGENT, folders, folderOf, machineFolder, indent, localId, newSpaceIn, newFolder, refreshFolders, saveFolders, reorderFolders, toggleFolder, dropSpace } from "./folders.js";
 
@@ -624,6 +624,10 @@ export class SpaceList {
       : this.machineLoading(null, sp, ms) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)]
       : this.foldered(local, null, ctx, { guests: housed });
     this.seen = ctx.seen;
+    // 手元の変更: cmd-] / cmd-[（agent.next / prev）で回る順を、この一覧に並んでいる順にする。
+    // 順を決めるはずの Agents の一覧は隠しているので、何もしないとアプリ内部の並び（スペースを作った順）になる。
+    const everyAgent = agents();
+    setAgentOrder(ctx.seen.flatMap(s => everyAgent.filter(a => a.space === s.id).map(a => a.address)));
     // Where the active space's row lands among the children this returns: the list scrolls by its
     // direct children, and folders, machine headers, login notes and loading rows count too.
     this.activeAt = active ? out.indexOf(active) : -1;
