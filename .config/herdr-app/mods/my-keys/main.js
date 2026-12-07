@@ -3,11 +3,13 @@
 //
 //   my-keys.diff     いまのタブに「コミットしていない変更」の差分（Git Diff）を出し入れする
 //   my-keys.palette  入力を半角英数（ABC）にしてから、コマンドパレットを開く
+//   my-keys.unread   入力待ち・未読（終わったがまだ見ていない）のエージェントへ飛ぶ
 //
 // 画面には何も描かない。レイアウト mine.json の高さ 0 のブロック my-keys に置いて、
 // サイドバーや右パネルを隠していてもキーを受け取れるようにしている。
 import { View, div } from "gpui-kit";
-import { nextCommand, focused, panes, spaces, exec, run, setShared, notify, checking } from "herdr";
+import { nextCommand, focused, panes, spaces, agents, exec, run, setShared, notify, checking } from "herdr";
+import { nextUnread } from "./unread.js";
 
 const DIFF = "git-diff";
 const ABC = "com.apple.keylayout.ABC"; // .zshrc や Neovim の設定と同じ、半角英数の入力ソース
@@ -20,6 +22,7 @@ export default class MyKeys extends View {
         const command = await nextCommand();
         if (command === "diff") await this.diff().catch((e) => this.fail("差分を開けません", e));
         else if (command === "palette") this.palette();
+        else if (command === "unread") this.unread();
         cx.notify();
       }
     });
@@ -34,6 +37,13 @@ export default class MyKeys extends View {
   palette() {
     run("app.palette");
     exec("macism", [ABC]).catch((e) => this.fail("入力を半角英数にできません", e));
+  }
+
+  // アプリには「次へ／前へ」しか無いので、状態を見て飛び先を選ぶ（選び方は unread.js）
+  unread() {
+    const next = nextUnread(agents());
+    if (next) run("agent.focus", { terminal: next.address });
+    else notify({ title: "未読・入力待ちのエージェントはありません", timeout: 1500 });
   }
 
   // Git Diff は「依頼を共有の値 git-diff.open に置く → ペインを開く」の 2 手で開く作り

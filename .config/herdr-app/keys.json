@@ -66,7 +66,8 @@
     "cmd-shift-i": "mod.open:issues",
     "cmd-shift-t": "mod.open:delegate-dag",
     "cmd-shift-a": "mod.open:annotate",
-    "cmd-shift-g": "my-keys.diff"
+    "cmd-shift-g": "my-keys.diff",
+    "cmd-j": "my-keys.unread"
   },
   "terminal": {
     "cmd-f": "terminal.search",
