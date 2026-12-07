@@ -1,33 +1,36 @@
 // ショートカット一覧に出す中身の表。カテゴリも行も、ここに書いた順に出る。
 //   a("説明", "動作", …)  キーは keys.json から引く（割り当てを変えれば表示も変わる。割り当てが無ければ出ない）
 //   k("説明", "キー", …)  keys.json に無いキー（ブラウザや、各画面が自分で受け取るキー）。書き方は keys.json と同じ
+//   star(…)            覚えたい行。一覧で青く目立たせる
 // "tab.select:#" は cmd-1 … cmd-9 のような 1〜9 の並びをまとめたもの。
 // キーを足したのにここへ書き忘れると、一覧の最後に「説明なし」として動作名のまま出る。
 
 const a = (label, ...actions) => ({ label, actions });
 const k = (label, ...keys) => ({ label, keys });
+const star = (row) => ({ ...row, star: true });
 
 export const SHEET = [
   ["移動", [
     a("次のスペースへ", "space-folders.next", "space.next"),
     a("前のスペースへ", "space-folders.prev", "space.prev"),
     a("スペース 1〜9 番へ", "space.select:#"),
-    a("次のタブへ", "tab.next"),
+    star(a("次のタブへ", "tab.next")),
     a("前のタブへ", "tab.prev"),
     a("タブ 1〜9 番へ", "tab.select:#"),
-    a("次のエージェントへ", "agent.next"),
+    star(a("次のエージェントへ", "agent.next")),
     a("前のエージェントへ", "agent.prev"),
-    a("左のペインへ", "pane.go:left"),
-    a("右のペインへ", "pane.go:right"),
+    star(a("左のペインへ", "pane.go:left")),
+    star(a("右のペインへ", "pane.go:right")),
     a("上のペインへ", "pane.go:up"),
     a("下のペインへ", "pane.go:down"),
     a("名前で探して移動（Go to）", "mod.open:picker"),
   ]],
   ["追加した画面", [
     a("このショートカット一覧", "mod.open:shortcuts"),
-    a("会話にコメント（Annotate）", "mod.open:annotate"),
-    a("委譲タスクの図（Delegate DAG）", "mod.open:delegate-dag"),
-    a("GitHub のイシュー・PR", "mod.open:issues"),
+    star(a("会話にコメント（Annotate）", "mod.open:annotate")),
+    star(a("委譲タスクの図（Delegate DAG）", "mod.open:delegate-dag")),
+    star(a("GitHub のイシュー・PR", "mod.open:issues")),
+    star(a("コミット前の差分（Git Diff）", "diff-key.toggle")),
     a("使用量の内訳（Agent Usage）", "mod.open:agent-usage"),
     a("ブラウザの列を出す／隠す", "layout.toggle:browser"),
     a("プロジェクト内を検索", "project-search.toggle"),
@@ -35,12 +38,12 @@ export const SHEET = [
     a("前の検索結果へ", "project-search.prev"),
   ]],
   ["タブ・ペインの操作", [
-    a("新しいタブ", "tab.new"),
-    a("タブを閉じる", "tab.close"),
+    star(a("新しいタブ", "tab.new")),
+    star(a("タブを閉じる", "tab.close")),
     a("新しいスペース", "space.new"),
-    a("右に分割", "pane.split:right"),
+    star(a("右に分割", "pane.split:right")),
     a("下に分割", "pane.split:down"),
-    a("ペインを閉じる", "pane.close"),
+    star(a("ペインを閉じる", "pane.close")),
     a("ペインを最大化／戻す", "pane.zoom"),
     a("左のペインと入れ替え", "pane.swap:left"),
     a("右のペインと入れ替え", "pane.swap:right"),

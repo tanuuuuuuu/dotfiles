@@ -58,7 +58,7 @@ export function bindings(bound, layout) {
 }
 
 /**
- * 一覧に出す中身: [{ cat, rows: [{ label, keys }] }]。カテゴリも行も表（sheet）に書いた順。
+ * 一覧に出す中身: [{ cat, rows: [{ label, keys, star? }] }]（star: 覚えたい行）。カテゴリも行も表（sheet）に書いた順。
  * 表の行は { label, actions }（キーは keys.json から引く）か { label, keys }（keys.json に無い固定のキー）。
  * - 表にあっても、キーが割り当てられていない動作の行は出さない
  * - キーが割り当てられているのに表に無い動作は、最後に「説明なし」として動作名のまま出す（書き忘れに気づくため）
@@ -69,9 +69,10 @@ export function sheetRows(bound, sheet, layout) {
   const cats = sheet.map(([cat, rows]) => ({
     cat,
     rows: rows.map((r) => {
-      if (r.keys) return { label: r.label, keys: r.keys };
+      const star = r.star ? { star: true } : {};
+      if (r.keys) return { label: r.label, keys: r.keys, ...star };
       r.actions.forEach((a) => used.add(a));
-      return { label: r.label, keys: r.actions.flatMap((a) => map.get(a)?.keys ?? []) };
+      return { label: r.label, keys: r.actions.flatMap((a) => map.get(a)?.keys ?? []), ...star };
     }).filter((r) => r.keys.length > 0),
   }));
   const rest = new Map();

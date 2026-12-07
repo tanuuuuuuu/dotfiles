@@ -65,7 +65,8 @@
     "cmd-shift-u": "mod.open:agent-usage",
     "cmd-shift-i": "mod.open:issues",
     "cmd-shift-t": "mod.open:delegate-dag",
-    "cmd-shift-a": "mod.open:annotate"
+    "cmd-shift-a": "mod.open:annotate",
+    "cmd-shift-g": "diff-key.toggle"
   },
   "terminal": {
     "cmd-f": "terminal.search",

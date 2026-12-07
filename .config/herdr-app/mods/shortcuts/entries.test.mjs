@@ -52,6 +52,12 @@ test("割り当ての無い行は出さず、表に無い動作は最後に「�
   assert.deepEqual(cats[2].rows, [{ label: "tab.settle", keys: ["cmd-y"] }]);
 });
 
+test("覚えたい行の印は、そのまま行に付く", () => {
+  const sheet = [["移動", [{ label: "次のタブへ", actions: ["tab.next"], star: true }, { label: "前のタブへ", actions: ["tab.prev"] }]]];
+  const [{ rows }] = sheetRows([b("global", "ctrl-tab", "tab.next"), b("global", "ctrl-shift-tab", "tab.prev")], sheet, "mine");
+  assert.deepEqual(rows, [{ label: "次のタブへ", keys: ["ctrl-tab"], star: true }, { label: "前のタブへ", keys: ["ctrl-shift-tab"] }]);
+});
+
 test("絞り込みは説明・カテゴリ・キー（書き方 2 通り）のどれでも当たる", () => {
   const cats = [{ cat: "移動", rows: [{ label: "次のタブへ", keys: ["cmd-shift-]"] }] }, { cat: "アプリ", rows: [{ label: "終了", keys: ["cmd-q"] }] }];
   assert.deepEqual(narrow(cats, "タブ").map((c) => c.cat), ["移動"]);

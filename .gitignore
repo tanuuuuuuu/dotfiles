@@ -54,6 +54,8 @@ token.json
 !.config/herdr-app/mods/delegate-dag/
 # annotate: 自作。会話の発言の一部を選んでコメントを付け、まとめてエージェントに送る
 !.config/herdr-app/mods/annotate/
+# diff-key: 自作。キーひとつで、いまのタブにコミット前の差分（Git Diff）を出し入れする
+!.config/herdr-app/mods/diff-key/
 # shortcuts: 自作。ショートカットの一覧（キーは keys.json から、説明とカテゴリは sheet.js の表から）
 !.config/herdr-app/mods/shortcuts/
 

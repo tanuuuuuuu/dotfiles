@@ -531,6 +531,16 @@
           }
         },
         {
+          "id": "diff-keys",
+          "type": "block",
+          "content": {
+            "mod": "diff-key"
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
           "id": "search-keys",
           "type": "block",
           "content": {
