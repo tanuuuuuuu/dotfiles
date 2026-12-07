@@ -718,6 +718,11 @@ export class SpaceList {
 
   // A space's agents' tabs, under its name: the agent's icon, the tab's name and its status, as in
   // the agents list. Click shows the tab (and its space), right-click opens Herdr's menu for it.
+  // 手元の変更: いま見ているタブの行が、このスペースの下に出ているか（出ていれば、塗るのはその行）。
+  activeTabShown(w, tabs) {
+    return w.active && !this.tabsFolded.has(w.id) && (tabs?.length ?? 0) >= TABS_FROM && tabs.some(c => c.active);
+  }
+
   tabRows({ w, tree, folder, nested, tabs, stale }, { t, ps }) {
     if (tabs.length < TABS_FROM) return [];
     // Under the space's name: past its mark (15) and the gap after it (9); a worktree's further in.
@@ -728,7 +733,8 @@ export class SpaceList {
       const ink = on ? t.foreground : stale ? staleInk(t) : t.muted;
       return h_flex().id(`space-tab-${c.id}`).h(ROW - 2).flex_none().pl(left).pr(8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(ink).when(on, el => el.font_medium())
-        .hover(s => s.bg(t.hover)).cursor_pointer()
+        .when(on, el => el.bg(activeFill(t))) // 手元の変更: 選択の塗りはこの行に付ける（row() の filled と対）
+        .when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
         .on_click(() => {
           if (!w.active) run("space.select", { id: w.id });
           if (!c.active || !w.active) run("tab.select", { id: c.id });
@@ -885,6 +891,9 @@ export class SpaceList {
   row({ w, i, g, tree, folder, nested, tabs, stale, solo }, t, fill, fromIndex, sp) {
     if (stale) fill = t.dim;
     const on = w.active;
+    // 手元の変更: 選択の塗りは、いま見ているタブ（エージェント）の行に付ける。スペースの行を塗るのは、
+    // その行が下に出ていないとき（畳んでいる・エージェントのいないタブを見ている）だけ。
+    const filled = on && !this.activeTabShown(w, tabs);
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
     return v_flex()
@@ -896,8 +905,8 @@ export class SpaceList {
       .flex_none()
       .justify_center()
       .rounded(7)
-      .when(on, (el) => el.bg(activeFill(t)))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(filled, (el) => el.bg(activeFill(t)))
+      .when(!filled, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)

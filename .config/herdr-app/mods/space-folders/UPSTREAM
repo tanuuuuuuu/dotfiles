@@ -1,3 +1,7 @@
 https://github.com/jankeesvw/herdr-space-folders
 commit bd66376866c4475f5d46759974dc5fbf25e35189 (2026-12-04) の mods/space-folders をコピー
-手元の変更: spaces.js の TABS_FROM を 2 → 1（エージェントが 1 つでもスペースの下に行で表示）
+手元の変更:
+- spaces.js の TABS_FROM を 2 → 1（エージェントが 1 つでもスペースの下に行で表示）
+- spaces.js: 選択の塗りを、スペースの行ではなく、いま見ているタブ（エージェント）の行に付ける。
+  スペースの行を塗るのは、その行が下に出ていないとき（畳んでいる・エージェントのいないタブ）だけ
+  （row() の filled、tabRows() の塗り、activeTabShown()。「手元の変更」と書いた 4 か所）
