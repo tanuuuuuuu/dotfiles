@@ -19,7 +19,7 @@ export const SHEET = [
     a("タブ 1〜9 番へ", "tab.select:#"),
     star(a("次のエージェントへ", "agent.next")),
     a("前のエージェントへ", "agent.prev"),
-    a("未読・入力待ちのエージェントへ", "my-keys.unread"),
+    star(a("未読・入力待ちのエージェントへ", "my-keys.unread")),
     star(a("左のペインへ", "pane.go:left")),
     star(a("右のペインへ", "pane.go:right")),
     a("上のペインへ", "pane.go:up"),
