@@ -17,6 +17,15 @@ function toUrl(text, search) {
   return "https://www.google.com/search?q=" + encodeURIComponent(t);
 }
 
+// 2 つの URL が同じ場所を指すか。末尾の / の有無だけの違いは同じとみなす。# 以降（ページ内の位置）は区別する
+function sameAddress(a, b) {
+  const norm = (u) => {
+    try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, "") + x.search + x.hash; } catch { return null; }
+  };
+  const x = norm(a);
+  return x !== null && x === norm(b);
+}
+
 // hidePane は Herdr の browser 列を畳む関数（最後のタブを閉じたときと、ツールバーの ⇥ で使う）。
 // 列を出す方は main.js が open のたびに行うので、ここでは受け取らない
 function createTabs({ win, hidePane, onChange }) {
@@ -174,7 +183,7 @@ function createTabs({ win, hidePane, onChange }) {
     toolbar.webContents.send("focus-address");
   }
 
-  // セッション id で、そのページを開いているタブ（無ければ undefined）
+  // セッション id で、そのページを開いているタブ（無ければ undefined）。add（同じページがあれば何もしない）用の、ゆるい探し方
   function find(text, id) {
     const url = toUrl(text, false);
     const norm = (u) => (u || "").replace(/#.*$/, "").replace(/\/$/, "");
@@ -186,9 +195,14 @@ function createTabs({ win, hidePane, onChange }) {
     return scopeOf(id).tabs.find((t) => same(t.requested) || same(t.wc.getURL()));
   }
 
-  // herdr-browser open <url>: そのセッションに同じページのタブがあればそれを前に出し、無ければ新しいタブで開く
+  // herdr-browser open <url>: 新しいタブで開く。ただし、そのセッションのどれかのタブが「いま」ちょうどそのページを
+  // 表示しているなら、タブは増やさずにそれを前に出す（同じリンクを続けて押しても増えない）。
+  // find() では探さない。あちらは「頼まれたときの URL」や前方一致でも同じとみなすので、そのタブが別のページへ
+  // 移ったあとや、同じページの別の位置（#…）を頼まれたときも「もう開いている」となり、押しても何も起きなかった
   function open(text, id) {
-    activate(find(text, id) || add(toUrl(text, false), null, scopeOf(id)));
+    const url = toUrl(text, false), scope = scopeOf(id);
+    const showing = (t) => t.wc.getURL() || t.requested; // 読み込みが始まる前は、頼まれた URL で比べる
+    activate(scope.tabs.find((t) => sameAddress(showing(t), url)) || add(url, null, scope));
   }
 
   // 見ているセッションが変わった: ツールバーとページを、そのセッションの組に入れ替える
@@ -287,4 +301,4 @@ function createTabs({ win, hidePane, onChange }) {
   };
 }
 
-module.exports = { createTabs, toUrl };
+module.exports = { createTabs, toUrl, sameAddress };

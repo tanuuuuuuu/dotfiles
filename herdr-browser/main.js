@@ -164,6 +164,9 @@ function start() {
       type: "panel", frame: false, show: false, hasShadow: false, acceptFirstMouse: true,
       // 角を丸く見せるため、窓そのものは透明にする。丸めた角の外側には、下にある Herdr の画面がそのまま見える
       roundedCorners: false, transparent: true, backgroundColor: "#00000000", width: 600, height: 800,
+      // Mission Control には出さない。この窓は全部のデスクトップに居て、隠している間は透明なだけなので、
+      // 出すと「何も無い窓」として並んでしまう
+      hiddenInMissionControl: true,
     });
     // panel は既定で「常に最前面」になるので、普通の高さに戻す。重なり順は dock.js が moveAbove で決める
     win.setAlwaysOnTop(false);

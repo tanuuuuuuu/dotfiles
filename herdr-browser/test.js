@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { decide } = require("./dock");
 const { findMark } = require("./calibrate");
 const { createSessions } = require("./sessions");
+const { sameAddress } = require("./tabs");
 
 // decide の材料。列は幅 600 / レイアウト上 500 なので、拡大率（zoom）は 1.2
 const host = { id: 1, x: 0, y: 0, w: 2000, h: 1200 };
@@ -185,4 +186,18 @@ test("findMark は目印の四角だけを返し、離れた所の同じ色の�
   for (let y = 10; y < 70; y++) for (let x = 20; x < 60; x++) paint(x, y, mark);
   for (const [x, y] of [[2, 2], [3, 2], [4, 2], [100, 80], [110, 5], [90, 40]]) paint(x, y, mark); // 文字のふちなどの「偶然同じ色」
   assert.deepEqual(findMark({ width, height, channels: 4, data }, "#101217"), { x: 20, y: 10, width: 40, height: 60, fill: 1 });
+});
+
+// ---- tabs.js の sameAddress（open が「もう表示しているか」を決める比べ方）----
+test("同じ場所: 末尾の / の違いだけなら同じ、ページ内の位置（#）や問い合わせ（?）が違えば別", () => {
+  assert.equal(sameAddress("https://example.com/a", "https://example.com/a/"), true);
+  assert.equal(sameAddress("https://example.com/a#x", "https://example.com/a#x"), true);
+  assert.equal(sameAddress("https://example.com/a#x", "https://example.com/a#y"), false);
+  assert.equal(sameAddress("https://example.com/a", "https://example.com/a/b"), false);
+  assert.equal(sameAddress("https://example.com/a?p=1", "https://example.com/a?p=2"), false);
+});
+
+test("同じ場所: まだ何も表示していないタブ（URL が空）は、どの URL とも同じにならない", () => {
+  assert.equal(sameAddress("", "https://example.com/"), false);
+  assert.equal(sameAddress(null, "https://example.com/"), false);
 });
