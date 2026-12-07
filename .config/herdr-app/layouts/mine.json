@@ -363,32 +363,15 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs-row",
-          "type": "row",
-          "children": [
-            {
-              "id": "tabs",
-              "type": "block",
-              "content": {
-                "mod": "sheet-tabs"
-              },
-              "window_drag": true
-            },
-            {
-              "id": "github-button",
-              "type": "block",
-              "content": {
-                "mod": "github-button"
-              },
-              "size": {
-                "px": 88
-              }
-            }
-          ],
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "sheet-tabs"
+          },
           "size": {
             "px": 46
           },
-          "resizable": false
+          "window_drag": true
         },
         {
           "id": "work-body",
