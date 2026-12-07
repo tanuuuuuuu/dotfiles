@@ -531,10 +531,10 @@
           }
         },
         {
-          "id": "diff-keys",
+          "id": "my-keys",
           "type": "block",
           "content": {
-            "mod": "diff-key"
+            "mod": "my-keys"
           },
           "size": {
             "px": 0

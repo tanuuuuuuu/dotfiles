@@ -30,7 +30,7 @@ export const SHEET = [
     star(a("会話にコメント（Annotate）", "mod.open:annotate")),
     star(a("委譲タスクの図（Delegate DAG）", "mod.open:delegate-dag")),
     star(a("GitHub のイシュー・PR", "mod.open:issues")),
-    star(a("コミット前の差分（Git Diff）", "diff-key.toggle")),
+    star(a("コミット前の差分（Git Diff）", "my-keys.diff")),
     a("使用量の内訳（Agent Usage）", "mod.open:agent-usage"),
     a("ブラウザの列を出す／隠す", "layout.toggle:browser"),
     a("プロジェクト内を検索", "project-search.toggle"),
@@ -54,7 +54,7 @@ export const SHEET = [
   ]],
   ["画面と表示", [
     a("サイドバーを出す／隠す", "layout.toggle:sidebar"),
-    a("コマンドパレット", "app.palette"),
+    a("コマンドパレット（半角英数にして開く）", "my-keys.palette", "app.palette"),
     a("設定", "app.settings"),
     a("レイアウトを切り替え", "layout.switch"),
     a("拡大", "app.zoom_in"),
