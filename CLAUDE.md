@@ -12,6 +12,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 - エディタ: Neovim
 - プロンプト: Starship
 - ターミナルエミュレータ: Ghostty
+- ターミナルマルチプレクサ: herdr / Herdr アプリ
 - ランチャー: Raycast
 - コーディングエージェント: Claude Code
 
@@ -20,6 +21,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 - ローカルリポジトリは `~/repos/` で管理（dotfiles のみ `~/dotfiles/`）
 - シンボリックリンクで管理されるファイルは、リンク先（`~/.config/` 等）ではなく dotfiles リポジトリ内を編集する
 - `.config/` および `.claude/` 以下はミラーリング方式（実際の配置場所と同じ構造）で管理する
+  - 例外: `.config/positron/` は `~/Library/Application Support/Positron/User/` へリンクする。`.config/R/` はリンクせず `setup.sh` がスクリプトとして実行する
 - ディレクトリ構造を変更した場合は CLAUDE.md と README.md の整合性を確認・更新する
 - コミット前に機密情報（API キー、トークン等）が含まれていないか確認する
 
