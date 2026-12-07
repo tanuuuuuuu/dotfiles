@@ -2,7 +2,6 @@
   "place": "none",
   "title": "Browser link",
   "link_handlers": [
-    { "kind": "url", "pattern": "^https://claude\\.ai/(code/)?artifact/" },
-    { "kind": "url", "pattern": "^https://notes\\.quantanu\\.net(/|$)" }
+    { "kind": "url", "pattern": "^https?://" }
   ]
 }
