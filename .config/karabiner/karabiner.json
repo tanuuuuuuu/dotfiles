@@ -7,16 +7,10 @@
                         "description": "ESC を押したとき入力ソースを半角英数に切り替える",
                         "manipulators": [
                             {
-                                "from": {
-                                    "key_code": "escape"
-                                },
+                                "from": { "key_code": "escape" },
                                 "to": [
-                                    {
-                                        "key_code": "escape"
-                                    },
-                                    {
-                                        "shell_command": "macism com.apple.keylayout.ABC"
-                                    }
+                                    { "key_code": "escape" },
+                                    { "shell_command": "/opt/homebrew/bin/macism com.apple.keylayout.ABC" }
                                 ],
                                 "type": "basic"
                             }

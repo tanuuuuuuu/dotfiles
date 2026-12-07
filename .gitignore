@@ -65,6 +65,10 @@ herdr-browser/node_modules/
 .config/herdr-app/mods/*/gpui-kit.d.ts
 .config/herdr-app/mods/*/jsconfig.json
 
+# Karabiner-Elements が自動で作るもの
+.config/karabiner/automatic_backups/
+.config/karabiner/assets/
+
 # OS生成ファイル
 .DS_Store
 Thumbs.db

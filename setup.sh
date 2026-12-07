@@ -22,8 +22,11 @@ fi
 brew bundle --file="$DOTFILES_DIR/Brewfile"
 
 # ==================================================
-# mise（グローバル Python）
+# mise（Python・Node.js・Go などのランタイム）
 # ==================================================
+# 先に設定ファイルをリンクする（リンク前に mise install すると、何もインストールされない）
+mkdir -p ~/.config/mise
+ln -sf "$DOTFILES_DIR/.config/mise/config.toml" ~/.config/mise/config.toml
 mise trust "$DOTFILES_DIR/.config/mise/config.toml"
 eval "$(mise activate bash)"
 mise install
@@ -92,17 +95,19 @@ ln -sf "$DOTFILES_DIR/.zshenv" ~/.zshenv
 ln -sf "$DOTFILES_DIR/.zprofile" ~/.zprofile
 ln -sf "$DOTFILES_DIR/.zshrc" ~/.zshrc
 
-mkdir -p ~/.config/mise
-ln -sf "$DOTFILES_DIR/.config/mise/config.toml" ~/.config/mise/config.toml
-
 mkdir -p ~/.config/uv
 ln -sf "$DOTFILES_DIR/.config/uv/uv.toml" ~/.config/uv/uv.toml
 
 mkdir -p ~/.config/ghostty
 ln -sf "$DOTFILES_DIR/.config/ghostty/config" ~/.config/ghostty/config
 
-mkdir -p ~/.config/karabiner
-ln -sf "$DOTFILES_DIR/.config/karabiner/karabiner.json" ~/.config/karabiner/karabiner.json
+# Karabiner-Elements はディレクトリ全体でシンボリックリンク
+# （公式の推奨。karabiner.json だけをリンクすると、設定の変更が検知されない）
+# 反映されないときは Karabiner-Elements を再起動する
+if [ -d ~/.config/karabiner ] && [ ! -L ~/.config/karabiner ]; then
+    rm -rf ~/.config/karabiner
+fi
+ln -sfn "$DOTFILES_DIR/.config/karabiner" ~/.config/karabiner
 
 ln -sf "$DOTFILES_DIR/.config/starship.toml" ~/.config/starship.toml
 
@@ -184,4 +189,6 @@ mkdir -p "$POSITRON_USER_DIR"
 ln -sf "$DOTFILES_DIR/.config/positron/settings.json" "$POSITRON_USER_DIR/settings.json"
 ln -sf "$DOTFILES_DIR/.config/positron/keybindings.json" "$POSITRON_USER_DIR/keybindings.json"
 
+echo "手動の手順: herdr plugin install ppggff/herdr-plugin/input-method-keeper"
+echo "手動の手順: herdr integration install claude"
 echo "Setup complete! Run 'source ~/.zshrc' to apply changes."

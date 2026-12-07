@@ -1,23 +1,24 @@
 tap "laishulu/homebrew"
+tap "hashicorp/tap"
 
 brew "direnv"
-brew "docker"     # Docker CLI（Herdr アプリの mod agent-usage が使用。デーモンは未導入）
 brew "duckdb"      # 分析用 SQL エンジン（duckdb -ui でノートブック UI）
 brew "fd"          # find の代替（高速・.gitignore 尊重）
 brew "fzf"
 brew "gh"
 brew "git-delta"   # git diff の色付け・シンタックスハイライト（pager）
 brew "herdr"       # AIエージェント用ターミナルマルチプレクサ（状態サイドバー付き）
+brew "imagemagick" # Neovim の image.nvim と Herdr アプリ file-editor の画像変換
 brew "laishulu/homebrew/macism"  # IME切り替え（Neovim / herdr input-method-keeper 用）
-brew "librsvg"
+brew "librsvg"     # rsvg-convert（ImageMagick の SVG 読み込み用）
 brew "luarocks"
 brew "mise"
 brew "neovim"
+brew "poppler"     # Herdr アプリ file-editor の PDF プレビュー（pdfinfo / pdftoppm）
 brew "r"
 brew "ripgrep"     # grep の代替（高速・.gitignore 尊重）
 brew "starship"
-brew "terraform"
-brew "trash"       # rm の代わりに使用（復元可能）
+brew "hashicorp/tap/terraform"  # homebrew-core からは削除済み（BUSL ライセンス）のため公式 tap から
 brew "tree"
 brew "zoxide"      # ディレクトリ移動の簡略化（z / zi）
 brew "zsh-autosuggestions"
@@ -26,7 +27,6 @@ cask "karabiner-elements"
 cask "1password"
 cask "1password-cli"
 cask "aqua-voice"
-cask "arc"
 cask "chatwork"
 cask "cleanshot"
 cask "discord"
