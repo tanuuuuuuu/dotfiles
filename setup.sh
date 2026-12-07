@@ -100,7 +100,6 @@ ln -sf "$DOTFILES_DIR/.config/uv/uv.toml" ~/.config/uv/uv.toml
 
 mkdir -p ~/.config/ghostty
 ln -sf "$DOTFILES_DIR/.config/ghostty/config" ~/.config/ghostty/config
-ln -sf "$DOTFILES_DIR/.config/ghostty/bg.jpg" ~/.config/ghostty/bg.jpg
 
 mkdir -p ~/.config/karabiner
 ln -sf "$DOTFILES_DIR/.config/karabiner/karabiner.json" ~/.config/karabiner/karabiner.json
@@ -143,11 +142,9 @@ fi
 ln -sfn "$DOTFILES_DIR/.config/nvim" ~/.config/nvim
 
 # Claude Code設定（ファイル単位でリンク、他のファイルは残す）
-mkdir -p ~/.claude/sounds
 ln -sf "$DOTFILES_DIR/.claude/CLAUDE.md" ~/.claude/CLAUDE.md
 ln -sf "$DOTFILES_DIR/.claude/settings.json" ~/.claude/settings.json
 ln -sf "$DOTFILES_DIR/.claude/statusline.sh" ~/.claude/statusline.sh
-ln -sfn "$DOTFILES_DIR/.claude/scripts" ~/.claude/scripts
 
 # hooks はファイル単位でリンク（herdr 管理の herdr-agent-state.sh と共存させるため）
 mkdir -p ~/.claude/hooks
@@ -165,9 +162,6 @@ if [ -d ~/.claude/output-styles ] && [ ! -L ~/.claude/output-styles ]; then
     rm -rf ~/.claude/output-styles
 fi
 ln -sfn "$DOTFILES_DIR/.claude/output-styles" ~/.claude/output-styles
-
-ln -sf "$DOTFILES_DIR/.claude/sounds/complete.wav" ~/.claude/sounds/complete.wav
-ln -sf "$DOTFILES_DIR/.claude/sounds/confirm.wav" ~/.claude/sounds/confirm.wav
 
 # 自作スクリプト（bin/）をシンボリックリンク
 mkdir -p ~/.local/bin

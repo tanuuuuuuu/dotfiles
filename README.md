@@ -23,9 +23,7 @@ macOS 用の個人設定ファイル管理リポジトリ。
 |                | herdr                      | AIエージェント用ターミナルマルチプレクサ |
 |                | Herdr アプリ               | herdr のデスクトップアプリ版          |
 |                | herdr-browser（自作）      | Herdr アプリ内で使うブラウザ          |
-|                | lazygit                    | git 操作 TUI                          |
 |                | git-delta                  | git diff の色付け（pager）            |
-|                | yazi                       | ファイルマネージャ TUI                |
 | ユーティリティ | Raycast                    | ランチャーアプリ                      |
 
 ## ディレクトリ構成

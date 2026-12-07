@@ -9,19 +9,10 @@ Claude Code のユーザーレベル設定。`~/.claude/` にシンボリック�
 ├── CLAUDE.md          # カスタム指示（プライベート）
 ├── settings.json      # Claude Code 設定
 ├── statusline.sh      # ステータスライン表示スクリプト
-├── scripts/           # ステータスライン等で使用するスクリプト
-│   └── fetch_usage.sh # API 使用量取得
-├── sounds/            # 通知音
-│   ├── complete.wav   # タスク完了時
-│   └── confirm.wav    # 確認要求時
 └── skills/            # カスタムスキル
     ├── claude-md/
-    ├── doc-coauthoring/
     ├── git-cleanup/
-    ├── grok-search/
-    ├── internal-comms/
-    ├── skill-creator/
-    └── structured-workflow/
+    └── grok-search/
 ```
 
 ## ファイル説明
@@ -48,18 +39,10 @@ Claude Code の動作設定。主な項目：
 | スキル | 説明 | 提供元 |
 |--------|------|--------|
 | claude-md | CLAUDE.md の作成・改善支援 | 自作 |
-| [doc-coauthoring](https://github.com/anthropics/skills/tree/main/skills/doc-coauthoring) | ドキュメント共同作成ワークフロー | Anthropic 公式 |
 | git-cleanup | マージ済みブランチの整理 | 自作 |
 | [grok-search](skills/grok-search/README.md) | Grok API で X の投稿を検索・要約 | 自作 |
-| [internal-comms](https://github.com/anthropics/skills/tree/main/skills/internal-comms) | 社内コミュニケーション文書の作成 | Anthropic 公式 |
-| [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator) | スキルの作成ガイド | Anthropic 公式 |
-| structured-workflow | リサーチ・計画・実装の構造化ワークフロー | 自作 |
 
 ## カスタマイズ
-
-### 通知音の変更
-
-`sounds/` 内の `.wav` ファイルを差し替える。ファイル名は維持すること。
 
 ### ステータスラインの変更
 
@@ -72,10 +55,3 @@ Claude Code の動作設定。主な項目：
 ```json
 "Bash(コマンド:*)"
 ```
-
-### フックの追加
-
-`settings.json` の `hooks` にイベントとコマンドを追加。利用可能なイベント：
-
-- `Stop` - タスク完了時
-- `PermissionRequest` - 確認要求時
