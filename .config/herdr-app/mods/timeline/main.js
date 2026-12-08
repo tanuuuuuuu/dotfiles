@@ -30,6 +30,7 @@ const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "
 const STORE_RANGE = "timeline.months";
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
 const INDENT = 18;   // 子 1 段ぶんの字下げ
+const CORNER = 16;   // 右上の角に置く更新の表示の、上と右の空き
 const AXIS_H = 42;   // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
 const cacheKey = (p) => `timeline.items:${p.owner}/${p.number}`;
 
@@ -174,6 +175,14 @@ export default class Timeline extends View {
       .child(div().min_w(0).truncate().font_family(PROSE).text_size(11).text_color(t.dim).child(picked.note));
   }
 
+  // タイムラインに表示する期間を選ぶ行。注意の一覧の下、タイムラインのすぐ上の右側（日付の見出しの上）に置く
+  period(t) {
+    return h_flex().h(30).flex_none().gap(10).items_center().justify_end()
+      .child(div().flex_none().font_family(PROSE).text_size(12).font_semibold().text_color(t.muted).child("表示する期間"))
+      .child(this.group(t, RANGES.map(([months, label]) =>
+        this.toggle(t, `range-${months}`, label, this.months === months, (cx) => this.setRange(months, cx)))));
+  }
+
   // 選んだ種類の一覧。幅に入るだけ列を作って、上から順に詰める。
   // 高さは「いちばん多い種類」に合わせて決めてある（rows）ので、種類を切り替えても下のタイムラインは動かない
   listing(t, picked, many, cols, rows) {
@@ -278,24 +287,26 @@ export default class Timeline extends View {
     const names = this.projects.length > 1
       ? this.group(t, [pick("all", "すべて", null), ...this.projects.map((p, i) => pick(i, label(p), p.name))])
       : div().flex_none().font_family(PROSE).text_size(12).text_color(t.muted).child(label(this.projects[0]));
+    return h_flex().flex_none().items_center().gap(12).h(30)
+      .child(div().font_family(PROSE).text_size(15).font_semibold().child("GitHub プロジェクト"))
+      .child(names);
+  }
+
+  // 更新のボタンと、いつの時点のデータか。画面の右上の角に、上と右の空きが同じになるよう置く（題名の行には入れない）。
+  // 枠のない印だけが押せて、その右に日時を薄い文字で添える。読んでいる間は印が回るだけで、文字は変えない
+  refresh(t) {
     const busy = this.loading.size > 0;
     const stamps = Object.values(this.at);
     const read = stamps.length ? new Date(Math.min(...stamps)) : null;
-    // いつの時点のデータか。今日なら時刻だけ、別の日なら日付も付ける（開くたびに読み直すので、ふだんは今日）
-    const clock = read ? `${String(read.getHours()).padStart(2, "0")}:${String(read.getMinutes()).padStart(2, "0")}` : "";
-    const when = !read ? "読み込み中" : `${today(read) === today() ? "" : `${read.getMonth() + 1}/${read.getDate()} `}${clock} 時点`;
-    // 更新のボタン。読んでいる間は印が回るだけで、文字は変えない（幅を動かさない）
-    const refresh = h_flex().id("reload").flex_none().h(28).px(10).gap(7).items_center().rounded(8).bg(t.background).border_1().border_color(t.input)
-      .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("GitHub から読み直す").on_click((_e, cx) => this.reload(cx))
-      .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.muted).spin(900) : svg("mods/timeline/refresh.svg").size(13).text_color(t.muted))
-      .child(div().font_family(PROSE).text_size(11.5).text_color(t.muted).child(when));
-    return h_flex().flex_none().items_center().gap(12).h(30)
-      .child(div().font_family(PROSE).text_size(15).font_semibold().child("GitHub プロジェクト"))
-      .child(names)
-      .child(div().flex_1())
-      .child(refresh)
-      .child(this.group(t, RANGES.map(([months, label]) =>
-        this.toggle(t, `range-${months}`, label, this.months === months, (cx) => this.setRange(months, cx)))));
+    const two = (n) => String(n).padStart(2, "0");
+    const when = read ? `${today(read)} ${two(read.getHours())}:${two(read.getMinutes())} 時点` : "読み込み中";
+    const BOX = 26, TEXT = 11;
+    // 文字は印の箱（BOX）の中央にあるので、箱を少し上へずらして、文字の上の空きを右の空き（CORNER）にそろえる
+    return h_flex().absolute().right(CORNER).top(CORNER - (BOX - TEXT) / 2).gap(4).items_center()
+      .child(div().id("reload").w(BOX).h(BOX).flex().items_center().justify_center().rounded(6).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).tooltip("GitHub から読み直す").on_click((_e, cx) => this.reload(cx))
+        .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.muted).spin(900) : svg("mods/timeline/refresh.svg").size(13).text_color(t.muted)))
+      .child(div().font_family(PROSE).text_size(TEXT).text_color(t.dim).child(when));
   }
 
   message(t, title, body) {
@@ -306,7 +317,7 @@ export default class Timeline extends View {
 
   render() {
     const t = theme();
-    const root = v_flex().id("timeline").size_full().min_h(0).p(PAD).gap(6).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    const root = v_flex().id("timeline").relative().size_full().min_h(0).p(PAD).gap(6).bg(t.popover).text_color(t.foreground).text_size(12.5)
       .on_size_change((size, cx) => {
         const width = size.width / (Number(settings()?.zoom) || 1); // 届くのはウィンドウの px。書く px に直す
         if (width !== this.width) { this.width = width; cx.notify(); }
@@ -336,12 +347,14 @@ export default class Timeline extends View {
 
     return root
       .child(this.header(t))
+      .child(this.refresh(t))
       .children(failed.map((p) => div().flex_none().font_family(PROSE).text_size(12).text_color(t.ansi1)
         .child(`${p.name} を読めませんでした: ${this.errors[p.name]}`)))
       .when(waiting && !items.length, (el) => el.child(this.message(t, "読み込み中", "GitHub から自分の担当分を読んでいます")))
       .when(!waiting || items.length > 0, (el) => el
         .child(this.chips(t, all, picked))
         .child(this.listing(t, picked, many, cols, listRows))
+        .child(this.period(t))
         // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
         .child(v_flex().flex_1().min_h(0)
           .child(this.axis(t, axis, chart, many))
