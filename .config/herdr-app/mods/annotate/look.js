@@ -1,0 +1,43 @@
+// 見た目の決まり: 書体、文字の大きさ、寸法（何も import しない。node --test で試せる）。
+// 寸法や文字の大きさを変えるときは、ここだけを直す。色はテーマの色の名前で、部品の中から指す。
+
+// 文章の書体。アプリの既定の書体は日本語を持たず、日本語の太字が太く描かれないので、太字のある書体を先に指定する
+export const PROSE = "Hiragino Sans";
+// 文字の大きさ
+export const FONT = {
+  title: 15,     // 画面の題名、メッセージの題名
+  body: 13,      // 発言・コメント・入力欄の文字
+  label: 12,     // ボタン・件数・知らせ・題名の横の説明
+  medium: 11.5,  // 画像の置き場の文字
+  small: 11,     // 札の見出し・引用の 1 行・画像を外す ×
+};
+
+// 寸法（px）
+export const PAD = 20;        // 上の題名の行と、下に固定する行の、左右の空き
+export const HEAD_H = 48;     // 上の題名の行の高さ
+export const PAGE_PAD = 24;   // 会話の欄の左右の空き
+export const TALK_GAP = 14;   // 会話の欄の中の、発言の間
+export const BUTTON_H = 28;   // ボタンの高さ
+export const SEND_W = 140;    // 「まとめて送信」ボタンの幅
+export const SEND_H = 32;     // 「まとめて送信」ボタンの高さ
+export const BOX_W = 560;     // 確定したコメントの札の幅（入力欄は画面の幅いっぱい）
+export const CARD_HEAD_H = 30; // 札の見出しの高さ
+export const ICON = 22;       // 札の見出しに置く、印のボタンの大きさ
+export const THUMB = 64;      // 付けた画像の表示の大きさ
+// 画像の置き場の高さ。全体へのコメントの欄では、付けた画像もこの大きさにする（画像を付けても欄の高さが変わらないよう、そろえる）
+export const DROP_H = 40;
+export const CELL_PX = 10;    // 表のセルの左右の余白
+// 表の短い中身（数字や単語）を折り返さないための、列の幅の下限。
+// 列の幅の比（split.js の weights。半角 1 文字が 1）で CELL_FLOOR までの中身は、1 行に収まる幅を必ず取る
+export const CELL_FLOOR = 6;
+export const CELL_UNIT = 9;   // 比の 1 を何 px と見積もるか（13px の数字 1 文字がおよそ 8.4px）
+export const MINE_W = "70%";  // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
+export const REPLY_W = "75%"; // エージェントの返事の吹き出しの、いちばん広いときの幅
+// 角の丸み
+export const RADIUS = {
+  box: 8,     // 札・入力欄
+  button: 6,  // ボタン・画像・画像の置き場・表
+  icon: 4,    // 札の見出しの印のボタン
+  bubble: 14, // 吹き出し
+  tail: 4,    // 吹き出しの、話し手の側の下の角（LINE と同じく、そこだけ尖らせる）
+};
