@@ -1,13 +1,12 @@
-// 画面の上の部品: 題名とプロジェクトの絞り込み（header）、右上の更新（refresh）、並び替えと表示する期間の行（toolbar）、
-// 並び替えに足す項目の一覧（sortMenu）、読めなかったプロジェクトの知らせ（failures）。
+// 画面の上の部品: 題名とプロジェクトの絞り込み（header）、右上の更新（refresh）、表示する期間の行（toolbar）、
+// 読めなかったプロジェクトの知らせ（failures）。
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { today } from "../dates.js";
 import { label } from "../projects.js";
 import { RANGES } from "../model.js";
-import { SORTS, flipped, removed, unused } from "../sort.js";
-import { PROSE, FONT, HEAD_H, HEAD_GAP, CORNER, RADIUS, MENU_ROW, MENU_PAD, colors } from "../look.js";
-import { group, option, toggle, caption } from "./controls.js";
+import { PROSE, FONT, HEAD_H, HEAD_GAP, CORNER, RADIUS, colors } from "../look.js";
+import { group, toggle, caption } from "./controls.js";
 
 export function header(view, t) {
   // 出せるプロジェクトが複数あるときだけ、絞り込みのボタンにする。1 つなら名前を出すだけ
@@ -37,45 +36,9 @@ export function refresh(view, t) {
     .child(div().font_family(PROSE).text_size(TEXT).text_color(t.dim).child(when));
 }
 
-// 並び替えの札の組。札は左から優先の順（同じ値どうしを、右の札の項目で比べる）。
-// 札を押すと逆順（↑ は早い順、↓ はその逆。意味は乗せると出る）、× で外す。
-// 「＋ 項目を足す」は、まだ選んでいない項目の一覧を、そのすぐ下に開く（足せるものが無ければ出さない）。
-// many は、複数のプロジェクトを混ぜて出しているか（プロジェクトで並べられるのは、そのときだけ）
-export function sorter(view, t, many) {
-  const text = (s, color) => div().font_family(PROSE).text_size(FONT.medium).text_color(color).child(s);
-  const tags = view.sort.map((s) => {
-    const f = SORTS.find((x) => x.key === s.key);
-    return option(t, `sort-${s.key}`, true, (cx) => view.setSort(flipped(view.sort, s.key), cx), [
-      text(f.label, t.foreground),
-      div().text_size(FONT.small).text_color(t.foreground).child(s.desc ? "↓" : "↑"),
-      div().id(`sort-x-${s.key}`).text_size(FONT.small).text_color(t.dim).hover((el) => el.text_color(t.foreground)).child("×")
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); view.setSort(removed(view.sort, s.key), cx); }),
-    ]).tooltip(`${s.desc ? f.down : f.up}（押すと逆順）`);
-  });
-  const more = unused(view.sort, many).length > 0;
-  return group(t, [
-    ...tags,
-    ...(more ? [option(t, "sort-add", false, () => view.openSortMenu(many), [text("＋ 項目を足す", t.dim)])
-      .on_mouse_down("left", (e) => { view.press = e; })] : []), // 一覧を開く場所を知るために、押した場所を控える
-  ]);
-}
-
-// 「＋ 項目を足す」で開く一覧（この mod 自身を、小さな一覧として開いたときの中身）。押すと、その項目を足して閉じる
-export function sortMenu(view, t) {
-  return v_flex().id("sort-menu").size_full().p(MENU_PAD).bg(t.popover).text_color(t.foreground).font_family(PROSE).text_size(FONT.body)
-    .children(view.menu.keys.map((key) => h_flex().id(`sort-pick-${key}`).h(MENU_ROW).flex_none().px(8).items_center().rounded(RADIUS.button)
-      .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => view.pickSort(key))
-      .child(SORTS.find((f) => f.key === key)?.label ?? key)));
-}
-
-// タイムラインのすぐ上の行（日付の見出しの上）。右に寄せて、並び替え、表示する期間の順に置く
-// （表示する期間をいちばん右にする: 札が増えても、期間のボタンの場所が動かないように）
-export function toolbar(view, t, many) {
+// タイムラインに表示する期間を選ぶ行。注意の一覧の下、タイムラインのすぐ上の右側（日付の見出しの上）に置く
+export function toolbar(view, t) {
   return h_flex().h(HEAD_H).flex_none().gap(HEAD_GAP).items_center().justify_end()
-    .child(caption(t, "並び替え"))
-    .child(sorter(view, t, many))
-    .child(div().w(HEAD_GAP).flex_none()) // 2 つの組の間を、組の中より広く空ける
     .child(caption(t, "表示する期間"))
     .child(group(t, RANGES.map(([months, name]) =>
       toggle(t, `range-${months}`, name, view.months === months, (cx) => view.setRange(months, cx)))));

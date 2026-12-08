@@ -56,3 +56,28 @@ test("親子の木: たたんだ行の下は出さず、隠した項目を数え
   assert.deepEqual(show(tree(items, new Set(["root", "kid", "もう無いイシュー"]))), ["root ▸ +2", "alone"]);
   assert.deepEqual(tree(items).filter((r) => r.kids).map((r) => r.key), ["root", "kid"]);   // 開閉できる行の名前
 });
+
+test("親子の木: 親の位置は、下にあるタスク（子を持たない行）の期限で決まる", () => {
+  const mine = (id, over) => item({ id, issue: id, title: id, parents: [], ...over });
+  const order = (items) => tree(items).map((r) => `${"  ".repeat(r.depth)}${r.item.id}`);
+  const under = (issue) => [{ issue }];
+  // 親自身の期限は使わない: 期限が古いまま残った親（12/01）でも、下のタスク（3/01）の位置に並ぶ
+  assert.deepEqual(order([
+    mine("parent", { end: "2026-12-01" }), mine("task", { end: "2027-03-01", parents: under("parent") }), mine("solo", { end: "2027-01-01" }),
+  ]), ["solo", "parent", "  task"]);
+  // 下のタスクのうち、いちばん早い期限。途中の親（mid）の期限も使わない
+  assert.deepEqual(order([
+    mine("top", { end: "2027-06-30" }), mine("mid", { end: "2026-12-05", parents: under("top") }),
+    mine("late", { end: "2027-02-01", parents: [{ issue: "mid" }, { issue: "top" }] }), mine("soon", { end: "2027-01-20", parents: [{ issue: "mid" }, { issue: "top" }] }),
+    mine("solo", { end: "2027-01-10" }),
+  ]), ["solo", "top", "  mid", "    soon", "    late"]);
+  // 下のタスクに期限が 1 つも無い親だけは、自身の期限で代える
+  assert.deepEqual(order([
+    mine("dated", { end: "2026-12-10" }), mine("undated", { parents: under("dated") }), mine("solo", { end: "2027-01-01" }),
+  ]), ["dated", "  undated", "solo"]);
+  // 子が無くなった親（子が全部閉じた）は、自身がタスクとして並ぶ
+  assert.deepEqual(order([mine("parent", { end: "2027-03-31" }), mine("a", { end: "2027-03-25" }), mine("b", { end: "2027-04-10" })]), ["a", "parent", "b"]);
+  // つなぎの行は、自身の期限では代えない: 閉じた親の古い期限があっても、下のタスクが期限なしなら最後
+  const up = { issue: "old", title: "閉じた親", ref: "r#1", url: null, closed: true, start: "2020-01-01", end: "2020-01-31" };
+  assert.deepEqual(order([mine("kid", { parents: [up] }), mine("solo", { end: "2027-01-01" })]), ["solo", "outside:old", "  kid"]);
+});
