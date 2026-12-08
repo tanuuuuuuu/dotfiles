@@ -260,7 +260,7 @@ export default class Timeline extends View {
   // 横棒。進行中は青、まだ始めていないものは薄い灰色、期限を過ぎたものは赤。開始日が無いものは枠だけ
   stripe(t, item, range, chart) {
     const b = bar(item, range, chart);
-    const color = b.late ? t.ansi1 : item.doing ? t.ansi4 : t.muted + "80";
+    const color = b.late ? t.ansi1 : item.doing ? t.ansi4 : t.muted + "b3";
     const el = div().absolute().left(b.left).top(7).w(b.width).h(ROW - 14).rounded(3);
     return b.noStart ? el.border(1.5).border_color(color) : el.bg(color);
   }
