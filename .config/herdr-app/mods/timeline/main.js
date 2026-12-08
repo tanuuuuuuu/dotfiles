@@ -2,7 +2,7 @@
 // 上に「注意」（期限なし・期限切れ・動きなし・遅れ気味・ブロック中・閉じ忘れ。判定は data.js の checks）、
 // 下に開始〜期限の横棒を並べる。注意の種類を選ぶと、上にその項目と理由が出て、下では当たらない行が薄くなる
 // （開いた直後は薄くしない。同じボタンをもう一度押すと、薄くするのをやめる）。
-// 下の並べ方は 2 つ: 「親子」（親イシューの下に子を字下げ。期限の無いものも棒なしで出す）と「期限順」（期限のあるものだけ）。
+// 下は親子の並び: 親イシューの下に子を字下げする。期限の無いものも棒なしで出す。
 //
 // - どのプロジェクトを出すかは、開いたときのスペースのフォルダで決まる（data.js の scope）。
 //   プロジェクトが名指ししているフォルダならそのプロジェクトだけ、それ以外（Private など）は全部。
@@ -11,6 +11,7 @@
 //   （組織名が入るので、公開している dotfiles には置かない。書き方は config.example.json）。
 //   判定のしきい値（何日で「動きなし」か、など）も同じファイルの limits で変えられる。
 // - 読むのは gh（本人のログイン）。前回の結果を覚えておいてすぐ出し、開くたびに裏で読み直す。
+//   右上のボタン（いつの時点のデータか＋更新の印）を押すと、その場で読み直す。
 // - 行を押すと、そのイシューを普段のブラウザで開く。日付はそこで直す。見るだけの画面。
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -28,9 +29,6 @@ const LIST_MAX = 8;  // 「注意」の一覧の高さの上限（行数）。�
 const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]]; // 中身は data.js の span
 const STORE_RANGE = "timeline.months";
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
-const ORDERS = [["tree", "親子", "親イシューの下に子を字下げ。薄い行は自分の担当ではない親。枠だけの棒は開始日なし"],
-  ["due", "期限順", "期限の早い順（期限なしは出ません）。枠だけの棒は開始日なし"]];
-const STORE_ORDER = "timeline.order";
 const INDENT = 18;   // 子 1 段ぶんの字下げ
 const AXIS_H = 42;   // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
 const cacheKey = (p) => `timeline.items:${p.owner}/${p.number}`;
@@ -67,8 +65,6 @@ export default class Timeline extends View {
     this.infoW = 400;
     const saved = localStorage.getItem(STORE_RANGE);
     this.months = RANGES.some(([k]) => k === saved) ? saved : OLD_RANGES[saved] ?? "6m";
-    const order = localStorage.getItem(STORE_ORDER);
-    this.order = ORDERS.some(([k]) => k === order) ? order : "tree";
     if (checking()) {
       this.projects = SAMPLE.projects;
       for (const p of SAMPLE.projects) this.items[p.name] = SAMPLE.items.filter((i) => i.project === p.name);
@@ -92,11 +88,17 @@ export default class Timeline extends View {
           const kept = JSON.parse(localStorage.getItem(cacheKey(p)) ?? "null");
           if (kept) { this.items[p.name] = kept.items; this.at[p.name] = kept.at; }
         } catch { /* 壊れた控えは捨てて、読み直しに任せる */ }
-        this.loading.add(p.name);
       }
-      cx.notify();
-      await Promise.all(this.projects.map((p) => this.fetch(p).then(() => cx.notify())));
+      this.reload(cx);
     });
+  }
+
+  // 出しているプロジェクトを全部読み直す。読んでいる最中にもう一度呼ばれたら、何もしない
+  reload(cx) {
+    if (!this.projects || this.loading.size) return;
+    for (const p of this.projects) this.loading.add(p.name);
+    cx.notify();
+    cx.spawn(async (cx) => { await Promise.all(this.projects.map((p) => this.fetch(p).then(() => cx.notify()))); });
   }
 
   // 1 プロジェクト分を読む。100 件を超えたら続きも読む
@@ -124,12 +126,6 @@ export default class Timeline extends View {
   // 押した項目を、普段のブラウザ（macOS の既定のブラウザ）で開く。この画面は閉じない（戻ってきて続きを見られるように）
   open(item) {
     if (item.url) exec("open", [item.url]).catch(() => null);
-  }
-
-  setOrder(order, cx) {
-    this.order = order;
-    localStorage.setItem(STORE_ORDER, order);
-    cx.notify();
   }
 
   setRange(months, cx) {
@@ -167,16 +163,15 @@ export default class Timeline extends View {
   chips(t, all, picked) {
     const chip = (c) => {
       const on = c.key === picked.key, n = c.hits.length;
-      return h_flex().id(`check-${c.key}`).h(24).px(9).gap(6).items_center().rounded(6).cursor_pointer()
-        .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click((_e, cx) => { this.spot = this.pick === c.key ? !this.spot : true; this.pick = c.key; cx.notify(); })
-        .child(div().font_family(PROSE).text_size(12).text_color(on ? t.foreground : t.muted).child(c.label))
-        .child(div().text_size(11.5).font_semibold().text_color(!n ? t.dim : c.key === "late" ? t.ansi1 : t.ansi3).child(String(n)));
+      return this.option(t, `check-${c.key}`, on,
+        (cx) => { this.spot = this.pick === c.key ? !this.spot : true; this.pick = c.key; cx.notify(); }, [
+          div().font_family(PROSE).text_size(12).text_color(on ? t.foreground : t.muted).child(c.label),
+          div().text_size(11.5).font_semibold().text_color(!n ? t.dim : c.key === "late" ? t.ansi1 : t.ansi3).child(String(n))]);
     };
-    return h_flex().h(30).flex_none().gap(4).items_center()
-      .child(div().w(40).flex_none().font_family(PROSE).text_size(12).font_semibold().text_color(t.muted).child("注意"))
-      .children(all.map(chip))
-      .child(div().pl(10).min_w(0).truncate().font_family(PROSE).text_size(11).text_color(t.dim).child(picked.note));
+    return h_flex().h(30).flex_none().gap(10).items_center()
+      .child(div().flex_none().font_family(PROSE).text_size(12).font_semibold().text_color(t.muted).child("注意"))
+      .child(this.group(t, all.map(chip)))
+      .child(div().min_w(0).truncate().font_family(PROSE).text_size(11).text_color(t.dim).child(picked.note));
   }
 
   // 選んだ種類の一覧。幅に入るだけ列を作って、上から順に詰める。
@@ -192,23 +187,23 @@ export default class Timeline extends View {
         ))))));
   }
 
-  // 小さな切り替えボタン（並べ方と、表示する期間で使う）
-  toggle(t, id, label, on, pick) {
-    return div().id(id).px(8).h(22).flex().items_center().rounded(5).font_family(PROSE).text_size(11.5).cursor_pointer()
-      .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
-      .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => pick(cx)).child(label);
+  // どれか 1 つを選ぶボタンの組（プロジェクトの絞り込み・注意の種類・表示する期間）。
+  // 押せるものだと分かるよう、組を枠と一段暗い下地で囲み、選んでいるものだけ明るい板にする
+  group(t, buttons) {
+    return h_flex().flex_none().p(2).gap(2).rounded(8).bg(t.background).border_1().border_color(t.input).children(buttons);
   }
 
-  // タイムラインの見出し。件数と、並べ方（親子／期限順）の切り替え
-  heading(t, count) {
-    const note = ORDERS.find(([k]) => k === this.order)[2];
-    return h_flex().h(28).flex_none().gap(8).items_center()
-      .child(div().font_family(PROSE).text_size(12).font_semibold().text_color(t.muted).child("タイムライン"))
-      .child(div().w(22).text_size(11.5).font_semibold().text_color(t.dim).child(String(count)))
-      .child(h_flex().flex_none().gap(2).children(ORDERS.map(([key, label]) =>
-        this.toggle(t, `order-${key}`, label, this.order === key, (cx) => this.setOrder(key, cx)))))
-      .child(div().pl(4).min_w(0).truncate().font_family(PROSE).text_size(11).text_color(t.dim).child(`${note}。行を押すと開きます`));
+  // 組の中のボタン 1 つ。中身（文字や件数）は呼ぶ側が渡す
+  option(t, id, on, pick, content) {
+    return h_flex().id(id).h(22).px(9).gap(6).items_center().rounded(6).cursor_pointer()
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => pick(cx)).children(content);
+  }
+
+  // 文字だけのボタン（プロジェクトの絞り込みと、表示する期間で使う）
+  toggle(t, id, label, on, pick) {
+    return this.option(t, id, on, pick, [div().font_family(PROSE).text_size(11.5).text_color(on ? t.foreground : t.muted).child(label)]);
   }
 
   // 横軸の見出し。上の段に月の名前、下の段に日の数字（GitHub のロードマップと同じ形。中身は data.js の scale）。
@@ -281,19 +276,25 @@ export default class Timeline extends View {
     // 出せるプロジェクトが複数あるときだけ、絞り込みのボタンにする。1 つなら名前を出すだけ
     const pick = (key, label, only) => this.toggle(t, `only-${key}`, label, this.only === only, (cx) => { this.only = only; cx.notify(); });
     const names = this.projects.length > 1
-      ? h_flex().flex_none().gap(2).child(pick("all", "すべて", null)).children(this.projects.map((p, i) => pick(i, label(p), p.name)))
+      ? this.group(t, [pick("all", "すべて", null), ...this.projects.map((p, i) => pick(i, label(p), p.name))])
       : div().flex_none().font_family(PROSE).text_size(12).text_color(t.muted).child(label(this.projects[0]));
     const busy = this.loading.size > 0;
     const stamps = Object.values(this.at);
     const read = stamps.length ? new Date(Math.min(...stamps)) : null;
-    const when = read ? `${read.getMonth() + 1}/${read.getDate()} ${String(read.getHours()).padStart(2, "0")}:${String(read.getMinutes()).padStart(2, "0")} 時点` : "";
+    // いつの時点のデータか。今日なら時刻だけ、別の日なら日付も付ける（開くたびに読み直すので、ふだんは今日）
+    const clock = read ? `${String(read.getHours()).padStart(2, "0")}:${String(read.getMinutes()).padStart(2, "0")}` : "";
+    const when = !read ? "読み込み中" : `${today(read) === today() ? "" : `${read.getMonth() + 1}/${read.getDate()} `}${clock} 時点`;
+    // 更新のボタン。読んでいる間は印が回るだけで、文字は変えない（幅を動かさない）
+    const refresh = h_flex().id("reload").flex_none().h(28).px(10).gap(7).items_center().rounded(8).bg(t.background).border_1().border_color(t.input)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("GitHub から読み直す").on_click((_e, cx) => this.reload(cx))
+      .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.muted).spin(900) : svg("mods/timeline/refresh.svg").size(13).text_color(t.muted))
+      .child(div().font_family(PROSE).text_size(11.5).text_color(t.muted).child(when));
     return h_flex().flex_none().items_center().gap(12).h(30)
       .child(div().font_family(PROSE).text_size(15).font_semibold().child("GitHub プロジェクト"))
       .child(names)
       .child(div().flex_1())
-      .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.muted).spin(900)))
-      .child(div().font_family(PROSE).text_size(11).text_color(t.dim).flex_none().child(busy ? "読み込み中" : when))
-      .child(h_flex().flex_none().gap(2).children(RANGES.map(([months, label]) =>
+      .child(refresh)
+      .child(this.group(t, RANGES.map(([months, label]) =>
         this.toggle(t, `range-${months}`, label, this.months === months, (cx) => this.setRange(months, cx)))));
   }
 
@@ -326,7 +327,7 @@ export default class Timeline extends View {
     const picked = all.find((c) => c.key === this.pick) ?? all[0];
     const cols = Math.max(1, Math.floor((inner + GAP * 2) / (COL_MIN + GAP * 2)));
     const listRows = Math.min(LIST_MAX, Math.max(1, ...all.map((c) => Math.ceil(c.hits.length / cols))));
-    const list = this.order === "tree" ? tree(items) : dated.map((item) => ({ item, depth: 0 }));
+    const list = tree(items);
     const shown = new Set(list.map((r) => r.item.id));
     const hit = picked.hits.map((h) => h.item.id).filter((id) => shown.has(id));
     const focus = this.spot && hit.length ? new Set(hit) : null;
@@ -341,7 +342,6 @@ export default class Timeline extends View {
       .when(!waiting || items.length > 0, (el) => el
         .child(this.chips(t, all, picked))
         .child(this.listing(t, picked, many, cols, listRows))
-        .child(this.heading(t, list.filter((r) => !r.item.outside).length))
         // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
         .child(v_flex().flex_1().min_h(0)
           .child(this.axis(t, axis, chart, many))

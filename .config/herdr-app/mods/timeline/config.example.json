@@ -8,7 +8,7 @@
       "start": "開始日のフィールド名",
       "end": "期限（完了の予定日）のフィールド名",
       "progress": "進捗率（0〜100 の数）のフィールド名。無ければこの行を消す",
-      "filter": "assignee:@me is:open",
+      "filter": "assignee:@me is:open is:issue",
       "doing": ["進行中"],
       "folders": ["このプロジェクトだけを出すフォルダの名前"]
     }
