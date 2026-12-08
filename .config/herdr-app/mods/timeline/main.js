@@ -22,11 +22,11 @@
 //   離した瞬間に GitHub に保存する（確かめる画面も、保存できたという知らせも出さない。保存できなかったときだけ、元に戻して理由を出す）。
 // - 期間の欄の日付（開始日・期限のそれぞれ）は、押すと入力欄になる。表示と同じ「26/12/24」の形で打って Enter で保存。
 //   空にして Enter で、その日付だけを消す。欄の外を押すか Esc で、何も変えずにやめる。
-//   掴む場所と日付の計算は drag.js、保存の問い合わせは github.js の saveArgs。
+//   掴む場所・引いた日付・打った日付・変える前との差の計算は edit.js、保存の問い合わせは github.js の saveArgs。
 //
 // ファイルの分け方: この main.js は View 本体（状態・設定と GitHub からの読み込み・操作・render での組み立て）。
 // 計算は model.js（項目の状態 stateOf・幅の割り振り layout・組み立てに使う値 plan）と、その下の
-// dates / github / projects / checks / tree / holidays / axis / drag（どれも node --test で試せる）。
+// dates / github / projects / checks / tree / holidays / axis / edit（どれも node --test で試せる。edit は日付を変える計算）。
 // 色の意味・書体・寸法は look.js、覚えておく値は store.js、担当者のアバター画像は avatars.js、画面の部品は ui/ の下
 // （controls = 汎用のボタンなど、top = 題名・更新・期間、attention = 注意、chart = タイムラインの横軸・横棒・行の並び、
 // row = 行の左側の題名の欄・期間の欄・開閉の三角など。row は注意の一覧でも使う）。
@@ -34,14 +34,14 @@
 import { View } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
 import { theme, settings, home, exec, focused, shared, props, closeOverlay, readTextFile, checking } from "herdr";
-import { today, period, typedDate } from "./dates.js";
-import { args, page, shape, saveArgs } from "./github.js";
+import { today, period } from "./dates.js";
+import { args, page, shape, saveArgs, failure } from "./github.js";
 import { scope, folderName } from "./projects.js";
 import { plan } from "./model.js";
-import { pulled, changeText } from "./drag.js";
+import { hold, follow, typed, changed, changeText } from "./edit.js";
 import { store } from "./store.js";
 import { avatars } from "./avatars.js";
-import { PAD, FONT, PULL_MIN, FIELD_HINT } from "./look.js";
+import { PAD, FONT, FIELD_HINT } from "./look.js";
 import { SAMPLE } from "./sample.js";
 import { message } from "./ui/controls.js";
 import { header, refresh, toolbar, failures, note } from "./ui/top.js";
@@ -74,8 +74,8 @@ export default class Timeline extends View {
     this.width = 0;            // 画面の幅（書く px）。幅の割り振りは model.js の layout
     this.months = this.store.range(); // 表示する期間（model.js の RANGES の名前）
     this.targets = {};         // プロジェクトの名前 → 日付の保存先 { project, start, end }（プロジェクトとフィールドの ID。読むまで無い）
-    this.drag = null;          // 掴んでいる棒: { id, project, what, per, from, to, at, x0, start, end, moved, now }（now は引いたぶんの日付）
-    this.saving = false;       // GitHub に保存している最中か（その間は、掴めず、読み直せない）
+    this.drag = null;          // 掴んでいる棒（edit.js の hold。now は引いたぶんの日付）
+    this.saving = false;       // GitHub に保存している最中か（その間は、日付を変えられず、読み直せない）
     this.edits = 0;            // 保存を始めた・終えた回数（読み直しの最中に保存が挟まったかを、fetch が見分けるのに使う）
     this.note = null;          // 保存できなかったときの知らせ: { title, text, error }
     this.typing = null;        // 期間の欄で打っている日付: { id, project, which: start / end, text: いま打ってある文字, bad: それが保存できない形か }
@@ -133,33 +133,49 @@ export default class Timeline extends View {
     cx.spawn(async (cx) => { if (await this.avatars.load(people)) cx.notify(); });
   }
 
-  // 1 プロジェクト分を読む。100 件を超えたら続きも読む。
-  // 読んでいる最中に日付の保存が挟まったら（edits が変わる）、読んだ中身は保存の前のものかもしれないので、捨てて読み直す
-  // （読み直している間も日付を変えられるようにしてあるため。捨てないと、変えた棒が古い日付に戻って見える）
+  // 1 プロジェクト分を読み直して、画面と控えに入れる。読めなかったら、理由を出す（前に読んだ項目は出したまま）
   async fetch(p) {
     try {
-      for (let tries = 0; tries < 5; tries++) {
-        const mark = this.edits, items = [];
-        for (let after = null, guard = 0; guard < 20; guard++) {
-          const r = await exec("gh", args(p, after), { timeout: 20000 });
-          if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `gh が失敗しました（${r.code}）`);
-          const { nodes, next, project, me, fields } = page(JSON.parse(r.stdout));
-          items.push(...nodes.map((n) => shape(p, n, project, me)));
-          if (project && fields.start && fields.end) this.targets[p.name] = { project, ...fields };
-          if (!next) break;
-          after = next;
-        }
-        if (this.edits !== mark) continue;
+      const items = await this.readSettled(p);
+      if (items) {
         this.items[p.name] = items;
         this.at[p.name] = Date.now();
         delete this.errors[p.name];
         this.store.keep(p, this.at[p.name], items, this.targets[p.name]);
-        break;
       }
     } catch (e) {
       this.errors[p.name] = String(e?.message ?? e);
     }
     this.loading.delete(p.name);
+  }
+
+  // 日付の保存に挟まれずに読み終えた、1 プロジェクト分の項目。
+  // 読んでいる最中に保存が挟まったら（edits が変わる）、読んだ中身は保存の前のものかもしれないので、捨てて読み直す
+  // （読み直している間も日付を変えられるようにしてあるため。捨てないと、変えた棒が古い日付に戻って見える）。
+  // 5 回続けて挟まれたら、あきらめて null（画面は前に読んだ項目のまま）
+  async readSettled(p) {
+    for (let tries = 0; tries < 5; tries++) {
+      const mark = this.edits;
+      const items = await this.read(p);
+      if (this.edits === mark) return items;
+    }
+    return null;
+  }
+
+  // 1 プロジェクト分の項目を、100 件ずつ全部のページ読む（多くても 20 ページまで）。
+  // 日付の保存先（プロジェクトとフィールドの ID）も、分かったところで覚える
+  async read(p) {
+    const items = [];
+    for (let after = null, pages = 0; pages < 20; pages++) {
+      const r = await exec("gh", args(p, after), { timeout: 20000 });
+      if (r.code !== 0) throw new Error(failure(r));
+      const { nodes, next, project, me, fields } = page(JSON.parse(r.stdout));
+      items.push(...nodes.map((n) => shape(p, n, project, me)));
+      if (project && fields.start && fields.end) this.targets[p.name] = { project, ...fields };
+      if (!next) break;
+      after = next;
+    }
+    return items;
   }
 
   // 押した項目を、普段のブラウザ（macOS の既定のブラウザ）で開く。この画面は閉じない（戻ってきて続きを見られるように）
@@ -168,15 +184,16 @@ export default class Timeline extends View {
   }
 
   // 棒を掴む（掴む場所は ui/chart.js の grip）。what は start / end / move / create、ax は横軸（{ per, from, to }）、
-  // at は押した位置（棒を描く場所の左からの px。create で、どの日を押したかに使う。分からなければ始めない）。
+  // at は押した位置（棒を描く場所の左からの px。create で、どの日を押したかに使う。分からなければ始めない: edit.js の hold）。
   // ここではまだ何も変えない（動かさずに離せば、何も起きない）
   grab(item, what, ax, e, at) {
-    if (what === "create" && at == null) return;
+    const g = hold(item, what, ax, at, e.position.x / zoom());
+    if (!g) return;
     this.note = null;
-    this.drag = { id: item.id, project: item.project, what, ...ax, at, x0: e.position.x / zoom(), start: item.start, end: item.end, moved: false, now: null };
+    this.drag = g;
   }
 
-  // 掴んだまま動かす（ウィンドウのどこへ動いても届く）。PULL_MIN より動いたら、引いたぶんの日付で描き直す
+  // 掴んだまま動かす（ウィンドウのどこへ動いても届く）。引いたことになったら、引いたぶんの日付で描き直す（edit.js の follow）
   pull(e, cx) {
     const g = this.drag;
     if (!g) return;
@@ -184,10 +201,8 @@ export default class Timeline extends View {
       this.drag = null;
       return cx.notify();
     }
-    const dx = e.position.x / zoom() - g.x0;
-    if (!g.moved && Math.abs(dx) < PULL_MIN) return;
-    const now = pulled(g, dx);
-    if (g.moved && now.start === g.now.start && now.end === g.now.end) return; // 日付が同じなら描き直さない
+    const now = follow(g, e.position.x / zoom() - g.x0);
+    if (!now) return;
     g.moved = true;
     g.now = now;
     cx.notify();
@@ -203,15 +218,19 @@ export default class Timeline extends View {
     this.save(g.project, g.id, g.now, cx);
   }
 
-  // 項目の日付を dates（{ start, end }）にして、GitHub に保存する。先に画面へ出し、保存できたときは何も知らせない。
-  // 保存できなかったら、元に戻して理由を出す（note）
+  // 読んである項目のうち、プロジェクト project の id のもの（無ければ undefined）
+  itemOf(project, id) {
+    return (this.items[project] ?? []).find((i) => i.id === id);
+  }
+
+  // 項目の日付を dates（{ start, end }）にして、GitHub に保存する。変わった日付だけを書き換える（edit.js の changed）。
+  // 先に画面へ出しておき、保存できなかったら、元に戻して理由を出す（note）
   save(project, id, dates, cx) {
-    const p = this.projects.find((x) => x.name === project), target = this.targets[project];
-    const item = (this.items[project] ?? []).find((i) => i.id === id);
+    const p = this.projects.find((x) => x.name === project), target = this.targets[project], item = this.itemOf(project, id);
     if (!p || !target || !item || this.saving) return;
     const before = { start: item.start, end: item.end };
-    const changes = Object.fromEntries(["start", "end"].filter((k) => dates[k] !== before[k]).map((k) => [k, dates[k]]));
-    if (!Object.keys(changes).length) return;
+    const changes = changed(before, dates);
+    if (!changes) return;
     Object.assign(item, changes);
     this.edits++;
     this.saving = true;
@@ -221,7 +240,7 @@ export default class Timeline extends View {
       let error = null;
       try {
         const r = await exec("gh", saveArgs(target, id, changes), { timeout: 20000 });
-        if (r.code !== 0) error = r.stderr.trim().split("\n").pop() || `gh が失敗しました（${r.code}）`;
+        if (r.code !== 0) error = failure(r);
       } catch (e) {
         error = String(e?.message ?? e);
       }
@@ -279,18 +298,16 @@ export default class Timeline extends View {
   }
 
   // 入力欄で Enter を押したとき: 打った日付を保存する。空なら、その日付だけを消す。
-  // 形が違う・暦に無い日付・開始日が期限より後になるものは、保存せず、欄を赤くして打ち直させる（typing.bad）
+  // 保存できない形（edit.js の typed）なら、保存せず、欄を赤くして打ち直させる（typing.bad）
   enter(cx) {
-    const w = this.typing, item = w && (this.items[w.project] ?? []).find((i) => i.id === w.id);
+    const w = this.typing, item = w && this.itemOf(w.project, w.id);
     if (!item) return this.stopTyping(cx);
-    const date = typedDate(this.field.value()), dates = { start: item.start, end: item.end, [w.which]: date };
-    if (date === undefined || (dates.start && dates.end && dates.start > dates.end)) {
+    const dates = typed(item, w.which, this.field.value());
+    if (!dates) {
       w.bad = true;
       return cx.notify();
     }
-    this.typing = null;
-    this.keys.focus();
-    cx.notify();
+    this.stopTyping(cx);
     this.save(w.project, w.id, dates, cx);
   }
 

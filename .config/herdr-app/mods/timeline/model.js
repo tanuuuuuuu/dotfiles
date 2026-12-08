@@ -6,7 +6,7 @@ import { day } from "./dates.js";
 import { checks, bundles } from "./checks.js";
 import { tree } from "./tree.js";
 import { span, scale, bar } from "./axis.js";
-import { grips } from "./drag.js";
+import { grips } from "./edit.js";
 import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
 
 // 表示する期間の選び方: [名前, ボタンの文字]。中身は axis.js の span
@@ -71,6 +71,34 @@ export function spotlight(list, hits, spot) {
   return spot && list.some((r) => hit.has(r.item.id) || r.hidden.some((id) => hit.has(id))) ? hit : null;
 }
 
+// たたんだ親の行に重ねて出す、中のタスクの棒（期限のあるものだけ。[{ id, state, bar }]。開いている行は空）。
+// たたむと中で何がいつ動くかが見えなくなるので、親の細い棒の上に、隠れているタスクの棒をそのまま載せる
+function rollup(row, now, range, width) {
+  return row.inside.filter((task) => task.end).map((task) => ({ id: task.id, state: stateOf(task, now), bar: bar(task, range, width) }));
+}
+
+// 棒を引いている最中なら、その値（View の drag。edit.js の hold）。掴んだだけで、まだ引いたことになっていなければ null。
+// 引いている行は、引いたぶんの日付（drag.now）で描き、元の位置を ghost に残す。項目そのものは、離して保存するまで変えない
+// （引いている間は、並びも横軸も元の日付のまま。行が動かないように）
+const dragging = (s) => (s.drag?.moved ? s.drag : null);
+
+// その項目の日付を変えられるか: 自分の担当の行（つなぎの行＝担当外の親・閉じた親ではない）で、
+// 保存先（s.targets）が分かっているプロジェクトのもので、保存している最中ではない
+const editable = (s, item) => !s.saving && !item.outside && Boolean(s.targets?.[item.project]);
+
+// 行の掴む場所: [{ what, left, width }]（px。棒を描く場所の左から）。shape は行の棒（無ければ null）、width は棒の場所の幅。
+//   - 引いている最中は、引いている行だけ、幅いっぱいを掴んだ種類の場所にする（カーソルの形を保つ）。ほかの行は掴めない
+//   - 日付を変えられない行（editable）と、たたんだ親は掴めない（たたんだ親は、中のタスクの棒を重ねて出しているので、
+//     どれを掴んだのか分からなくなる。開いてから動かす。期間の欄の日付は、どの行のものか紛れないので、たたんでいても打てる）
+//   - 棒があれば、棒の端と中（edit.js の grips）。棒が無ければ（期限なし）、幅いっぱいが create（引いて開始日と期限を入れる）
+function handles(s, row, shape, width) {
+  const whole = (what) => [{ left: 0, width, what }];
+  const pulling = dragging(s);
+  if (pulling) return pulling.id === row.item.id ? whole(pulling.what) : [];
+  if (!editable(s, row.item) || (row.kids > 0 && !row.open)) return [];
+  return shape ? grips(shape) : whole("create");
+}
+
 // render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded pick spot limits daysOff width。
 // 日付を変えるための drag saving targets typing は、無くてもよい）。
 // now は今日（"2026-12-08"）
@@ -93,35 +121,34 @@ export function plan(s, now) {
   // 子を持つ行が 1 つでもあるか。1 つも無いときは、行の頭の開閉の三角の場所を取らない（全部の行が左に浮いて見えるため）
   const nested = parents.length > 0;
   const focus = spotlight(list, picked.hits, s.spot);
-  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested を足したもの。
-  // 状態は、子を持つ行なら親として決める（たたんでいても親。棒を細くし、題名と日付を控えめにする）。
-  // たたんだ中に当たる項目がある行も、薄くしない。
-  // rollup は、たたんだ親の行に重ねて出す、中のタスクの棒（期限のあるものだけ。[{ id, state, bar }]）。
-  // たたむと中で何がいつ動くかが見えなくなるので、親の細い棒の上に、隠れているタスクの棒をそのまま載せる
-  // 棒を引いている最中の行（s.drag。View の grab / pull）は、引いたぶんの日付（s.drag.now）で描き、元の位置を ghost に残す。
-  // 項目そのものは、離して保存するまで変えない（引いている間は、並びも横軸も元の日付のまま。行が動かないように）。
-  // grips は掴む場所（drag.js）: 自分の担当の行だけ（タスクも親も。つなぎの行＝担当外の親・閉じた親は掴めない）。
-  // 棒があれば棒の端と中、棒が無ければ（期限なし）行の幅いっぱいが create（引いて開始日と期限を入れる）。
-  // たたんだ親は掴めない（中のタスクの棒を重ねて出しているので、どれを掴んだのか分からなくなる。開いてから動かす）。
-  // 保存先（s.targets）が分かっているプロジェクトで、保存している間は掴めない（読み直している間は掴める）。
-  // 引いている間は、その行の幅いっぱいを掴んだ種類の場所にする（カーソルの形を保つ）
-  const pulling = s.drag?.moved ? s.drag : null;
-  const ready = !s.saving;
+  // タイムラインの行: tree の行に、次のものを足したもの。
+  //   state    状態。子を持つ行なら親として決める（たたんでいても親。棒を細くし、題名と日付を控えめにする）
+  //   warn     たたんだ中に、選んだ注意に当たる項目がある（その行は薄くしない）
+  //   faded    薄くする
+  //   nested   子を持つ行が 1 つでもあるか（全行で同じ。開閉の三角の場所を取るか）
+  //   bar     棒の位置（棒を描かない行は null）
+  //   rollup   たたんだ親の行に重ねて出す、中のタスクの棒（rollup）
+  //   ghost    棒を引いている最中の、元の位置（引いている行で、元の棒があるときだけ）
+  //   grips    掴む場所（handles）
+  //   typable  期間の欄の日付を、押して打てるか（editable）
+  //   typing   いま打っている日付（View の typing。この行のものでなければ null）
+  // 棒を引いている最中の行は、引いたぶんの日付で描く（項目そのものは、離して保存するまで変えない。dragging）
   const rows = list.map((row) => {
-    const held = pulling?.id === row.item.id;
-    const item = held ? { ...row.item, ...pulling.now } : row.item;
+    const held = dragging(s)?.id === row.item.id;
+    const item = held ? { ...row.item, ...s.drag.now } : row.item;
     const state = stateOf(item, now, row.kids > 0);
-    const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    const rollup = row.inside.filter((task) => task.end).map((task) => ({ id: task.id, state: stateOf(task, now), bar: bar(task, range, box.chart) }));
     const shape = state.drawn ? bar(item, range, box.chart) : null;
-    const whole = [{ left: 0, width: box.chart }];
-    // 期間の欄の日付を打って変えられるか（自分の担当の行。たたんだ親も。日付の欄は、どの行のものか紛れないので）
-    const typable = ready && !state.outside && Boolean(s.targets?.[item.project]);
-    const can = ready && !state.outside && !(row.kids > 0 && !row.open) && Boolean(s.targets?.[item.project]);
-    return { ...row, item, state, warn, nested, rollup, faded: Boolean(focus) && !focus.has(item.id) && !warn, bar: shape,
-      grips: pulling ? (held ? whole.map((g) => ({ ...g, what: pulling.what })) : []) : !can ? [] : shape ? grips(shape) : whole.map((g) => ({ ...g, what: "create" })),
+    const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
+    return {
+      ...row, item, state, warn, nested,
+      faded: Boolean(focus) && !focus.has(item.id) && !warn,
+      bar: shape,
+      rollup: rollup(row, now, range, box.chart),
       ghost: held && row.item.end ? bar(row.item, range, box.chart) : null,
-      typable, typing: s.typing?.id === item.id ? s.typing : null }; // typing は、いま打っている日付（View の type）
+      grips: handles(s, row, shape, box.chart),
+      typable: editable(s, row.item),
+      typing: s.typing?.id === item.id ? s.typing : null,
+    };
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {

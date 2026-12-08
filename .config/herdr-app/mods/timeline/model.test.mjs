@@ -155,6 +155,17 @@ test("組み立てに使う値: 掴めるのは自分の担当の行だけ。引
   for (const over of [{ targets: {} }, { targets: undefined }, { saving: true }]) {
     assert.deepEqual(whats(plan({ ...s, ...over }, now)), { p: [], k: [], none: [] });
   }
+  // 期間の欄の日付を打てる行: 掴める行と同じ決まりだが、たたんだ親も打てる（日付の欄は、どの行のものか紛れないので）
+  const typables = (p) => Object.fromEntries(p.rows.map((r) => [r.item.id, r.typable]));
+  assert.deepEqual(typables(plan(s, now)), { p: true, k: true, none: true });
+  assert.deepEqual(typables(plan({ ...s, folded: new Set(["p"]) }, now)), { p: true, none: true });
+  assert.deepEqual(lent.rows.map((r) => r.typable), [false, true]);
+  for (const over of [{ targets: {} }, { targets: undefined }, { saving: true }]) {
+    assert.deepEqual(typables(plan({ ...s, ...over }, now)), { p: false, k: false, none: false });
+  }
+  // 打っている日付は、その行にだけ渡す
+  const typing = { id: "k", project: "見本", which: "end", text: "", bad: false };
+  assert.deepEqual(plan({ ...s, typing }, now).rows.map((r) => r.typing), [null, typing, null]);
   // 棒の無い行を引いている間: 引いたぶんの棒を描く。元の位置は無いので、枠は出さない
   {
     const made = plan({ ...s, drag: { id: "none", what: "create", moved: true, now: { start: "2026-12-10", end: "2026-12-12" } } }, now).rows.find((r) => r.item.id === "none");

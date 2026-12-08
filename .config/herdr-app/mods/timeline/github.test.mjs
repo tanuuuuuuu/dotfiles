@@ -1,7 +1,7 @@
 // node --test github.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shape, page, args, saveArgs } from "./github.js";
+import { shape, page, args, saveArgs, failure } from "./github.js";
 
 const P = [
   { name: "A", owner: "org-a", number: 2, start: "開始", end: "完了", doing: ["進行中"], folders: ["客先 A"] },
@@ -91,4 +91,10 @@ test("保存の引数: 変える日付だけを書き換え、null は空にす�
   const both = saveArgs(target, "IT", { start: null, end: "2026-12-24" });
   assert.match(both[both.indexOf("-f") + 1], /start: clearProjectV2ItemFieldValue\(input:\{projectId:\$project,itemId:\$item,fieldId:\$startField\}\)/);
   assert.ok(both.includes("startField=FS") && !both.some((x) => x.startsWith("start=")));
+});
+
+test("gh が失敗したときの理由: エラー出力の最後の行。空なら終了コード", () => {
+  assert.equal(failure({ code: 1, stderr: "warning: 何か\nGraphQL: 権限がありません\n" }), "GraphQL: 権限がありません");
+  assert.equal(failure({ code: 4, stderr: "" }), "gh が失敗しました（4）");
+  assert.equal(failure({ code: 2, stderr: "  \n " }), "gh が失敗しました（2）");
 });

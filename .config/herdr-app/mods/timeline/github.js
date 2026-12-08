@@ -1,6 +1,6 @@
 // GitHub への問い合わせ（画面の部品もアプリの機能も使わない。node --test で試せる）。
 //   - 問い合わせ文（QUERY）と gh に渡す引数
-//   - その答えを、1 ページ分・1 件ずつの形に直す処理
+//   - その答えを、1 ページ分・1 件ずつの形に直す処理と、失敗したときの理由
 import { today } from "./dates.js";
 
 // プロジェクトの項目のうち、絞り込み（$q）に当たるものを 100 件ずつ読む。
@@ -56,7 +56,7 @@ export function page(json) {
 
 // 日付を保存する gh の引数。target は保存先（{ project, start, end }: プロジェクトの ID と、開始日・期限のフィールドの ID）、
 // item は項目の ID、changes は変える日付だけ（{ start?, end? }。"2026-12-24" か、空にするなら null）。
-// 変えるフィールドごとに 1 つの書き換えを、1 回の問い合わせにまとめる（空にするのは、取り消しで「入っていなかった」に戻すときだけ）
+// 変えるフィールドごとに 1 つの書き換えを、1 回の問い合わせにまとめる（空にするのは、期間の欄で日付を消したとき）
 export function saveArgs(target, item, changes) {
   const list = Object.entries(changes);
   const vars = list.flatMap(([key, date]) => [`$${key}Field:ID!`, ...(date ? [`$${key}:Date!`] : [])]);
@@ -69,6 +69,9 @@ export function saveArgs(target, item, changes) {
     "-f", `project=${target.project}`, "-f", `item=${item}`,
     ...list.flatMap(([key, date]) => ["-f", `${key}Field=${target[key]}`, ...(date ? ["-f", `${key}=${date}`] : [])])];
 }
+
+// gh が失敗したとき（r は exec の結果）の理由: エラー出力の最後の行。エラー出力が空なら、終了コード
+export const failure = (r) => r.stderr.trim().split("\n").pop() || `gh が失敗しました（${r.code}）`;
 
 // 担当者の並び: [{ login, avatar }]（avatar は画像の URL）。自分（me）が入っていれば、いちばん先に出す（ほかの人の順は GitHub のまま）
 const people = (c, me) => (c.assignees?.nodes ?? []).map((a) => ({ login: a.login, avatar: a.avatarUrl ?? null }))

@@ -59,7 +59,7 @@ export function stripe(t, row) {
     .when(!b.noStart, (el) => el.bg(color));
 }
 
-// 棒の掴む場所（透明。row.grips の 1 つ。どこが掴めるかは model.js の plan と drag.js が決める）。行の高さいっぱいに取る。
+// 棒の掴む場所（透明。row.grips の 1 つ。どこが掴めるかは model.js の plan と edit.js が決める）。行の高さいっぱいに取る。
 // 押すと View の grab。端は左右に引く形、中は掴む形、棒の無い行（create）は十字のカーソルにする。
 // 押すだけでは何も変わらない（PULL_MIN より動かして初めて、引いたことになる）。
 // ax は横軸（{ per, from, to }: 1 日の幅と、表示する期間）。at は押した位置（棒を描く場所の左からの px）:

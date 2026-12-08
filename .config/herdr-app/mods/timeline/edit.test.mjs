@@ -1,7 +1,8 @@
-// node --test drag.test.mjs
+// node --test edit.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grips, pulled, changeText } from "./drag.js";
+import { grips, hold, pulled, follow, typed, changed, changeText } from "./edit.js";
+import { PULL_MIN } from "./look.js";
 
 test("掴む場所: 左端・中・右端。切れている側の端は掴めない", () => {
   const whole = grips({ left: 100, width: 60 });
@@ -53,6 +54,57 @@ test("引いたぶんの日付: 棒の無い行は、押した日から、いま
   assert.deepEqual(pulled(g, -900), { start: "2026-12-02", end: "2026-12-04" });
   assert.deepEqual(pulled(g, 900), { start: "2026-12-04", end: "2026-12-31" });
   assert.deepEqual(pulled({ ...g, start: "2026-11-01" }, 30), { start: "2026-12-04", end: "2026-12-07" }); // 開始日だけあったものも、引いた範囲で入れ直す
+});
+
+test("掴んだときに覚えておく値: 棒の無い行は、押した位置が分からなければ掴まない", () => {
+  const item = { id: "x", project: "A", title: "t", start: "2026-12-01", end: "2026-12-20" };
+  const ax = { per: 10, from: 20786, to: 20877 };
+  assert.deepEqual(hold(item, "end", ax, null, 200),
+    { id: "x", project: "A", what: "end", per: 10, from: 20786, to: 20877, at: null, x0: 200, start: "2026-12-01", end: "2026-12-20", moved: false, now: null });
+  assert.equal(hold({ ...item, start: null, end: null }, "create", ax, null, 200), null);
+  assert.equal(hold({ ...item, start: null, end: null }, "create", ax, 35, 200).at, 35);
+});
+
+test("引いている最中に描き直す日付: 小さな動きは引いたことにせず、同じ日付なら描き直さない", () => {
+  const g = { what: "end", start: "2026-12-01", end: "2026-12-20", per: 10, moved: false, now: null };
+  assert.equal(follow(g, PULL_MIN - 1), null);
+  assert.equal(follow(g, -(PULL_MIN - 1)), null);
+  // PULL_MIN 動かせば、日付が元のままでも引いたことになる（元の位置の枠を出すため、描き直す）
+  assert.deepEqual(follow(g, PULL_MIN), { start: "2026-12-01", end: "2026-12-20" });
+  // 引いたことになった後は、小さな動きでも追う。日付が変わらなければ null
+  const held = { ...g, moved: true, now: { start: "2026-12-01", end: "2026-12-22" } };
+  assert.equal(follow(held, 20), null);
+  assert.equal(follow(held, 24), null);
+  assert.deepEqual(follow(held, 1), { start: "2026-12-01", end: "2026-12-20" });
+  assert.deepEqual(follow(held, 30), { start: "2026-12-01", end: "2026-12-23" });
+});
+
+test("打った日付: 保存する日付と、保存できない形", () => {
+  const item = { start: "2026-12-01", end: "2026-12-20" };
+  assert.deepEqual(typed(item, "end", "26/12/24"), { start: "2026-12-01", end: "2026-12-24" });
+  assert.deepEqual(typed(item, "start", " 26/12/05 "), { start: "2026-12-05", end: "2026-12-20" });
+  // 空は、その日付だけを消す
+  assert.deepEqual(typed(item, "start", ""), { start: null, end: "2026-12-20" });
+  assert.deepEqual(typed(item, "end", ""), { start: "2026-12-01", end: null });
+  // 形が違う・暦に無い
+  assert.equal(typed(item, "end", "12/24"), null);
+  assert.equal(typed(item, "end", "26/02/30"), null);
+  // 開始日が期限より後になるもの（同じ日はよい）
+  assert.equal(typed(item, "start", "26/12/21"), null);
+  assert.equal(typed(item, "end", "26/11/30"), null);
+  assert.deepEqual(typed(item, "start", "26/12/20"), { start: "2026-12-20", end: "2026-12-20" });
+  // 片方しか無ければ、前後は比べない
+  assert.deepEqual(typed({ start: null, end: "2026-12-20" }, "end", "27/01/01"), { start: null, end: "2027-01-01" });
+  assert.deepEqual(typed({ start: null, end: null }, "start", "27/01/01"), { start: "2027-01-01", end: null });
+});
+
+test("変える前との差: 変わった日付だけを、start・end の順に", () => {
+  const before = { start: "2026-12-01", end: "2026-12-20" };
+  assert.deepEqual(changed(before, { start: "2026-12-01", end: "2026-12-24" }), { end: "2026-12-24" });
+  assert.deepEqual(changed(before, { start: null, end: "2026-12-20" }), { start: null });
+  assert.deepEqual(Object.keys(changed(before, { end: "2026-12-24", start: "2026-12-03" })), ["start", "end"]);
+  assert.equal(changed(before, { ...before }), null);
+  assert.equal(changed({ start: null, end: null }, { start: null, end: null }), null);
 });
 
 test("変えた中身の言葉", () => {

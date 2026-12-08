@@ -50,8 +50,8 @@ export function failures(t, failed) {
     .child(`${f.name} を読めませんでした: ${f.error}`));
 }
 
-// 保存できなかったときの知らせ（view.note: { title, text, error }）。画面の下の中央に重ねて出す（ほかのものを動かさない）。
-// 保存できたときは何も出さない（画面の棒と日付が、そのまま結果）。出すのは、元に戻したことと、その理由だけ。
+// 保存できなかったときの知らせ（view.note: { title, text, error }）。元に戻したことと、その理由を、
+// 画面の下の中央に重ねて出す（ほかのものを動かさない）。
 // 押すと消える（次に日付を変えたときも消える）。知らせの上で押したものは、下にある行へ通さない
 export function note(view, t) {
   const n = view.note, c = colors(t);
