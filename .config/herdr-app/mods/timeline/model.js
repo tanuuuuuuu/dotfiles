@@ -61,7 +61,7 @@ export function spotlight(list, hits, spot) {
   return spot && list.some((r) => hit.has(r.item.id) || r.hidden.some((id) => hit.has(id))) ? hit : null;
 }
 
-// render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded pick spot limits daysOff width）。
+// render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded sort pick spot limits daysOff width）。
 // now は今日（"2026-12-08"）
 export function plan(s, now) {
   const items = s.projects.filter((p) => !s.only || p.name === s.only).flatMap((p) => s.items[p.name] ?? []);
@@ -77,7 +77,7 @@ export function plan(s, now) {
   const columns = Array.from({ length: box.cols }, (_, i) => picked.hits.slice(i * per, (i + 1) * per)
     .map((h) => ({ ...h, state: stateOf(h.item, now) })));
   const listRows = Math.min(LIST_MAX, Math.max(1, ...all.map((c) => Math.ceil(c.hits.length / box.cols))));
-  const list = tree(items, s.folded);
+  const list = tree(items, s.folded, s.sort);
   const parents = tree(items).filter((r) => r.kids > 0).map((r) => r.key); // 開閉できる行（たたむ前の木から数える）
   // 子を持つ行が 1 つでもあるか。1 つも無いときは、行の頭の開閉の三角の場所を取らない（全部の行が左に浮いて見えるため）
   const nested = parents.length > 0;

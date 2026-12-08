@@ -1,4 +1,5 @@
 // 親子の木（親イシューの下に子を並べる。画面の部品もアプリの機能も使わない。node --test で試せる）。
+import { comparer, DEFAULT_SORT } from "./sort.js";
 
 // 親子の木を、上から描く順の行にする: [{ item, depth, key, kids, open, hidden }]。
 //   key     その行を指す名前（イシューの ID。たたんだ行を覚えるのに使う）
@@ -7,8 +8,9 @@
 //   hidden  たたんで隠している行の項目の id（子・孫ぜんぶ。開いていれば空）
 //   - 親が自分の担当分にあればその下へ。無ければ、その親を「つなぎの行」（outside: true）として入れる。
 //     つなぎの行は、閉じた親（closed）と、開いているが自分の担当ではない親。プロジェクトでの日付と、進行中か（doing）、担当者（who。読んでいない控えなら null）を持たせる
-//   - 兄弟の順は「その枝でいちばん早い期限」の早い順（期限の近い仕事を含む枝が上に来る）。期限が 1 つも無い枝は最後
-export function tree(items, folded = new Set()) {
+//   - 兄弟の順は sort（sort.js の並び替えの指定）で決める。何も指定しなければ「その枝でいちばん早い期限」の早い順
+//     （期限の近い仕事を含む枝が上に来る）。期限が 1 つも無い枝は最後
+export function tree(items, folded = new Set(), sort = DEFAULT_SORT) {
   const mine = new Map(items.filter((i) => i.issue).map((i) => [i.issue, i]));
   const nodes = new Map();
   const get = (key, make) => { if (!nodes.has(key)) nodes.set(key, { key, item: make(), kids: [], child: false }); return nodes.get(key); };
@@ -22,9 +24,8 @@ export function tree(items, folded = new Set()) {
       below = above;
     }
   }
-  // つなぎの行そのものの期限は順番に使わない（閉じた親の古い期限で、枝が上に来てしまうため）
-  const soonest = (n) => (n.soon ??= [(!n.item.outside && n.item.end) || "9999", ...n.kids.map(soonest)].sort()[0]);
-  const order = (list) => list.sort((a, b) => soonest(a).localeCompare(soonest(b)) || a.item.title.localeCompare(b.item.title));
+  const by = comparer(sort);
+  const order = (list) => list.sort(by);
   const out = [];
   const under = (n) => n.kids.flatMap((k) => [k.item.id, ...under(k)]);
   const walk = (list, depth) => {

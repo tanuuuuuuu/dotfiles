@@ -5,6 +5,8 @@
 // 下は親子の並び: 親イシューの下に子を字下げする。期限の無いものも棒なしで出す。
 // 子を持つ行は、行頭の三角でたたんだり開いたりできる（たたんだ行は覚えておく）。
 // 列の見出し「タイトル」の左の三角は、全部まとめての開閉。
+// 兄弟どうしの順は、タイムラインの上の「並び替え」の札で決める（左の札ほど優先。木は保ったまま。覚えておく）。
+// 「＋ 項目を足す」の一覧は、この mod 自身を小さな一覧として開いたもの（props の sortMenu）。選んだ項目は shared で届く。
 //
 // - どのプロジェクトを出すかは、開いたときのスペースのフォルダで決まる（projects.js の scope）。
 //   プロジェクトが名指ししているフォルダならそのプロジェクトだけ、それ以外（Private など）は全部。
@@ -25,25 +27,30 @@
 // 見本のデータ（herdr-app check 用）は sample.js。
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { theme, settings, home, exec, focused, shared, readTextFile, checking } from "herdr";
+import { theme, settings, home, exec, focused, shared, setShared, props, openOverlay, closeOverlay, readTextFile, checking } from "herdr";
 import { today } from "./dates.js";
 import { args, page, shape } from "./github.js";
 import { scope, folderName } from "./projects.js";
 import { plan } from "./model.js";
 import { store } from "./store.js";
+import { added, unused } from "./sort.js";
 import { avatars } from "./avatars.js";
-import { PAD, FONT } from "./look.js";
+import { PAD, FONT, MENU_W, MENU_ROW, MENU_PAD } from "./look.js";
 import { SAMPLE } from "./sample.js";
 import { message } from "./ui/controls.js";
-import { header, refresh, toolbar, failures } from "./ui/top.js";
+import { header, refresh, toolbar, sortMenu, failures } from "./ui/top.js";
 import { chips, listing } from "./ui/attention.js";
 import { axis, rows } from "./ui/chart.js";
 
 const CONFIG = () => `${home()}/.config/herdr-timeline.json`;
+const PICK = "timeline.pick"; // 一覧で選んだ項目を、元の画面へ届ける shared の名前（{ add, at }）
 
 export default class Timeline extends View {
   init(_props, cx) {
-    this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・項目の控え）
+    // 「＋ 項目を足す」の一覧として開かれたとき（props に sortMenu がある）は、一覧を出すだけ
+    const own = props() ?? {};
+    if (own.sortMenu) { this.menu = own.sortMenu; this.overlay = own.overlay; return; }
+    this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・並び替え・項目の控え）
     this.avatars = avatars();  // 担当者のアバター画像（「担当」の列の丸アイコン）
     this.folder = folderName(shared("space-folders")?.[""], focused()?.space);
     this.projects = null;      // 出すプロジェクト。設定を読むまで null
@@ -60,6 +67,9 @@ export default class Timeline extends View {
     this.spot = false;         // 下のタイムラインで、その種類に当たらない行を薄くするか。ボタンを押すと入り、同じボタンをもう一度押すと切れる
     this.width = 0;            // 画面の幅（書く px）。幅の割り振りは model.js の layout
     this.months = this.store.range(); // 表示する期間（model.js の RANGES の名前）
+    this.sort = this.store.sort();    // 並び替えの指定（sort.js の [{ key, desc }]）
+    this.pickAt = shared(PICK)?.at;   // 一覧から最後に受け取った知らせ（開く前のものは拾わない）
+    this.press = null;                // 「＋ 項目を足す」を押した場所（一覧を開く位置に使う）
     if (checking()) {
       this.folded = new Set(["I1"]); // たたんだ行の描き方も検査させる
       this.projects = SAMPLE.projects;
@@ -164,14 +174,43 @@ export default class Timeline extends View {
     cx.notify();
   }
 
+  // 並び替えの指定を入れ替えて、覚える
+  setSort(sort, cx) {
+    this.sort = sort;
+    this.store.setSort(sort);
+    cx.notify();
+  }
+
+  // 「＋ 項目を足す」の一覧を、押したボタンのすぐ下に開く。many は、複数のプロジェクトを混ぜて出しているか。
+  // ボタンの場所が分からなければ押した場所に、それも分からなければ画面の中央に開く
+  openSortMenu(many) {
+    const keys = unused(this.sort, many).map((f) => f.key), b = this.press?.bounds, at = this.press?.position;
+    this.press = null;
+    openOverlay({ mod: "timeline", kind: "popup", width: MENU_W, height: keys.length * MENU_ROW + MENU_PAD * 2,
+      ...(b ? { at: { x: b.x, y: b.y + b.height + 4 } } : at ? { at: { x: at.x, y: at.y } } : {}), props: { sortMenu: { keys } } });
+  }
+
+  // 一覧の側: 選んだ項目を元の画面へ知らせて、一覧を閉じる
+  pickSort(key) {
+    setShared(PICK, { add: key, at: Date.now() });
+    closeOverlay(this.overlay);
+  }
+
   // 画面の幅が変わったとき。届くのはウィンドウの px なので、ズームで割って書く px に直す
   resize(size, cx) {
     const width = size.width / (Number(settings()?.zoom) || 1);
     if (width !== this.width) { this.width = width; cx.notify(); }
   }
 
-  render() {
+  render(cx) {
     const t = theme();
+    if (this.menu) return sortMenu(this, t);
+    // 一覧で選ばれた項目を足す。render の中では描き直しを頼めないので、この描画の直後に行う
+    const picked = shared(PICK);
+    if (picked?.at && picked.at !== this.pickAt) {
+      this.pickAt = picked.at;
+      cx.timer.after(0, (cx) => this.setSort(added(this.sort, picked.add), cx));
+    }
     const root = v_flex().id("timeline").relative().size_full().min_h(0).p(PAD).gap(6).bg(t.popover).text_color(t.foreground).text_size(FONT.body)
       .on_size_change((size, cx) => this.resize(size, cx));
     if (this.problem) return root.child(message(t, "設定を読めませんでした", this.problem));
@@ -186,7 +225,7 @@ export default class Timeline extends View {
       .when(!p.blank, (el) => el
         .child(chips(this, t, p.all, p.picked))
         .child(listing(this, t, p))
-        .child(toolbar(this, t))
+        .child(toolbar(this, t, p.many))
         // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
         .child(v_flex().flex_1().min_h(0)
           .child(axis(this, t, p))

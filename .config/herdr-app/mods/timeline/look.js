@@ -76,6 +76,7 @@ export const FACE_MAX = 3;    // 丸アイコンを並べる人数の上限（�
 export const WHO_W = 64;      // 題名の欄の中の、「担当」の列（丸アイコン 3 つと「+2」が入る幅）
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
 export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
+export const MENU_W = 168, MENU_ROW = 28, MENU_PAD = 6; // 「項目を足す」の一覧の幅、1 行の高さ、縁の空き
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き
 export const AXIS_H = 42;     // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
 export const DAY_W = 28;      // 日の数字を入れる箱の幅（数字はその中央に置く）

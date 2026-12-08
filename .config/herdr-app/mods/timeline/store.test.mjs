@@ -40,3 +40,14 @@ test("項目の控え: プロジェクトごとのキー、壊れていたら nu
   assert.deepEqual(store(mem).kept(p), { at: 123, items: [{ id: "1" }] });
   assert.equal(store(memory({ "timeline.items:example/1": "{壊れ" })).kept(p), null);
 });
+
+test("並び替え: 覚えた指定、何も無い・壊れている・知らない項目なら期限の早い順", () => {
+  const mem = memory(), first = [{ key: "end", desc: false }];
+  assert.deepEqual(store(mem).sort(), first);
+  store(mem).setSort([{ key: "state", desc: false }, { key: "end", desc: true }]);
+  assert.deepEqual(store(mem).sort(), [{ key: "state", desc: false }, { key: "end", desc: true }]);
+  store(mem).setSort([]);
+  assert.deepEqual(store(mem).sort(), []); // 札を全部外した状態も覚える
+  assert.deepEqual(store(memory({ "timeline.sort": "{壊れ" })).sort(), first);
+  assert.deepEqual(store(memory({ "timeline.sort": '[{"key":"知らない","desc":false}]' })).sort(), first);
+});
