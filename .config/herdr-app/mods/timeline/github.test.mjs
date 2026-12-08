@@ -1,7 +1,7 @@
 // node --test github.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shape, page, args } from "./github.js";
+import { shape, page, args, saveArgs } from "./github.js";
 
 const P = [
   { name: "A", owner: "org-a", number: 2, start: "開始", end: "完了", doing: ["進行中"], folders: ["客先 A"] },
@@ -20,9 +20,9 @@ test("答えを 1 件の形に直す", () => {
 });
 
 test("答えのページ: 続きの位置と、見つからないとき", () => {
-  const json = (more) => ({ data: { viewer: { login: "me" }, repositoryOwner: { projectV2: { id: "PJ", items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
-  assert.deepEqual(page(json(true)), { nodes: [1], next: "c", project: "PJ", me: "me" });
-  assert.deepEqual(page(json(false)), { nodes: [1], next: null, project: "PJ", me: "me" });
+  const json = (more) => ({ data: { viewer: { login: "me" }, repositoryOwner: { projectV2: { id: "PJ", startField: { id: "FS" }, endField: {}, items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
+  assert.deepEqual(page(json(true)), { nodes: [1], next: "c", project: "PJ", me: "me", fields: { start: "FS", end: null } });
+  assert.deepEqual(page(json(false)), { nodes: [1], next: null, project: "PJ", me: "me", fields: { start: "FS", end: null } });
   assert.throws(() => page({ data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "権限がありません" }] }), /権限がありません/);
 });
 
@@ -78,4 +78,17 @@ test("親をたどった並びを、近い順に持つ", () => {
   assert.deepEqual(got.parents, [
     { issue: "I2", title: "親2", ref: "r#2", url: "u2", closed: true, doing: false, who: [], start: "2026-10-22", end: "2026-10-31" },
     { issue: "I1", title: "親1", ref: "r#1", url: "u1", closed: false, doing: true, who: [{ login: "someone", avatar: "https://example.com/a.png" }], start: null, end: "2027-03-31" }]);
+});
+
+test("保存の引数: 変える日付だけを書き換え、null は空にする", () => {
+  const target = { project: "PJ", start: "FS", end: "FE" };
+  const one = saveArgs(target, "IT", { end: "2026-12-24" });
+  const query = one[one.indexOf("-f") + 1];
+  assert.match(query, /^query=mutation\(\$project:ID!,\$item:ID!,\$endField:ID!,\$end:Date!\)/);
+  assert.match(query, /end: updateProjectV2ItemFieldValue\(input:\{projectId:\$project,itemId:\$item,fieldId:\$endField,value:\{date:\$end\}\}\)/);
+  assert.ok(!query.includes("startField"));
+  for (const v of ["project=PJ", "item=IT", "endField=FE", "end=2026-12-24"]) assert.ok(one.includes(v), v);
+  const both = saveArgs(target, "IT", { start: null, end: "2026-12-24" });
+  assert.match(both[both.indexOf("-f") + 1], /start: clearProjectV2ItemFieldValue\(input:\{projectId:\$project,itemId:\$item,fieldId:\$startField\}\)/);
+  assert.ok(both.includes("startField=FS") && !both.some((x) => x.startsWith("start=")));
 });

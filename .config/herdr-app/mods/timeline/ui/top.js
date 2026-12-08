@@ -1,11 +1,11 @@
 // 画面の上の部品: 題名とプロジェクトの絞り込み（header）、右上の更新（refresh）、表示する期間の行（toolbar）、
-// 読めなかったプロジェクトの知らせ（failures）。
+// 読めなかったプロジェクトの知らせ（failures）、日付を保存できなかったときの知らせ（note）。
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { today } from "../dates.js";
 import { label } from "../projects.js";
 import { RANGES } from "../model.js";
-import { PROSE, FONT, HEAD_H, HEAD_GAP, CORNER, RADIUS, colors } from "../look.js";
+import { PROSE, FONT, PAD, HEAD_H, HEAD_GAP, CORNER, NOTE_H, NOTE_TITLE_W, RADIUS, colors } from "../look.js";
 import { group, toggle, caption } from "./controls.js";
 
 export function header(view, t) {
@@ -48,4 +48,21 @@ export function toolbar(view, t) {
 export function failures(t, failed) {
   return failed.map((f) => div().flex_none().font_family(PROSE).text_size(FONT.label).text_color(colors(t).error)
     .child(`${f.name} を読めませんでした: ${f.error}`));
+}
+
+// 保存できなかったときの知らせ（view.note: { title, text, error }）。画面の下の中央に重ねて出す（ほかのものを動かさない）。
+// 保存できたときは何も出さない（画面の棒と日付が、そのまま結果）。出すのは、元に戻したことと、その理由だけ。
+// 押すと消える（次に日付を変えたときも消える）。知らせの上で押したものは、下にある行へ通さない
+export function note(view, t) {
+  const n = view.note, c = colors(t);
+  return h_flex().absolute().left(0).right(0).bottom(PAD).justify_center()
+    .child(h_flex().id("note").h(NOTE_H).px(12).gap(8).items_center().rounded(RADIUS.group).bg(t.raised).border_1().border_color(t.input).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        view.dismiss(cx);
+      })
+      .child(div().max_w(NOTE_TITLE_W).truncate().font_family(PROSE).text_size(FONT.medium).child(n.title))
+      .child(div().flex_none().text_size(FONT.medium).text_color(t.muted).child(n.text))
+      .child(div().max_w(NOTE_TITLE_W * 2).truncate().font_family(PROSE).text_size(FONT.medium).text_color(c.error).child(`を保存できませんでした（元に戻しました）: ${n.error}`)));
 }

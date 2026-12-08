@@ -1,11 +1,11 @@
 // 行の左側の部品（タイムラインの行と、注意の一覧で使う）: 題名の欄（info）、状態の印（mark）、
-// 担当者の丸アイコン（faces）、開閉の三角（fold・foldAll）、期間の欄（dates）。
+// 担当者の丸アイコン（faces）、開閉の三角（fold・foldAll）、期間の欄（dates）と、その日付を打つ入力欄（field）。
 // どの色・印・欄の出し方にするかは model.js の stateOf が決めた state を見るだけ（ここで項目を判定しない）
 import { div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, Input } from "gpui-base";
 import { period } from "../dates.js";
 import {
-  PROSE, FONT, DATE_W, END_W, DATE_GAP, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
+  PROSE, FONT, DATE_W, END_W, DATE_GAP, FIELD_H, FIELD_HINT, CARET_ROOM, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
   MARK, RING, FACE, FACE_RING, FACE_LAP, FACE_MAX, FACE_MORE_GAP, WHO_W, RADIUS, colors,
 } from "../look.js";
 
@@ -43,6 +43,8 @@ export function faces(view, t, item) {
 // row はタイムラインの行のときだけ渡す（model.js の plan の行。warn = たたんだ中に注意の対象がある）。
 // そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添え、
 // 番号の後ろに「担当」の列（担当者の丸アイコン）を出す（注意の一覧には出さない）。
+// タイムラインの行では、題名の文字だけが押せる（押すとイシューを開く。乗せると手の形のカーソルと下線。
+// 棒の場所は引いて日付を変える場所なので、行のどこを押しても開く形にはしない）。注意の一覧は、行ごと押せる（controls.js の clickable）
 // ただし、子を持つ行が 1 つも無い一覧（row.nested が偽）では、三角の場所を取らない
 export function info(view, t, item, state, many, why, row = null) {
   const c = colors(t);
@@ -50,13 +52,21 @@ export function info(view, t, item, state, many, why, row = null) {
   return h_flex().gap(INFO_GAP).items_center().min_w(0)
     .when(depth > 0, (el) => el.child(div().w(depth * INDENT - INFO_GAP).flex_none()))
     .child(row?.nested ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(fold(view, t, row)).child(mark(t, state)) : mark(t, state))
-    .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(t[state.title]).child(item.title))
+    .child(h_flex().flex_1().min_w(0).child(title(view, t, item, state, Boolean(row))))
     .when(Boolean(row) && row.kids > 0 && !row.open, (el) => el.child(div().flex_none().text_size(FONT.small).text_color(row.warn ? c.warn : t.dim).child(`+${row.hidden.length}`)))
     .when(Boolean(why), (el) => el.child(div().flex_none().font_family(PROSE).text_size(FONT.small).text_color(c.warn).child(why)))
     .when(item.pr, (el) => el.child(div().flex_none().text_size(FONT.tiny).text_color(t.dim).child("PR")))
     .child(div().flex_none().text_size(FONT.small).text_color(t.dim).child(item.ref))
     .when(Boolean(row), (el) => el.child(faces(view, t, item)))
     .when(many, (el) => el.child(div().flex_none().w(PROJECT_W).truncate().font_family(PROSE).text_size(FONT.small).text_color(t.muted).child(item.project)));
+}
+
+// 題名の文字。link が真（タイムラインの行）で、開く先があれば、押すとイシューを開く。
+// 押せるのは文字の幅だけ（題名の欄の残りの空きは押せない）。長い題名は欄の幅で切る
+function title(view, t, item, state, link) {
+  const text = div().min_w(0).truncate().font_family(PROSE).text_color(t[state.title]).child(item.title);
+  if (!link || !item.url) return text;
+  return text.id(`title-${item.id}`).cursor_pointer().hover((s) => s.underline()).on_click(() => view.open(item));
 }
 
 // 開閉の三角の場所と、その絵（行の三角と、見出しの三角で同じ）
@@ -96,14 +106,51 @@ export function foldAll(view, t, parents, allFolded) {
 //   blank  日付が 1 つも無い、つなぎの行。空けておく
 // 親（state.parent。子を持つ行）の日付は、一段薄くする（入っていない日付の「？」、期限切れの赤、閉じた親の緑は変えない）。
 // 出し方ごとに違うのは、開始と期限の文字と色だけ（ends が決める）。並べ方はどれも同じ
-export function dates(t, item, state) {
+// row はタイムラインの行（model.js の plan）。自分の担当の行（row.typable）では、日付を押すと、その日付が入力欄になる
+// （View の type。開始日と期限は別々に押す）。入っていない日付の「？」も、空けてある場所も押せる。
+// 開始日の場所も期限と同じ幅に取り、右に寄せる（入力欄に替わっても、「–」と期限が動かないように）
+export function dates(view, t, row) {
+  const { item, state } = row;
   const cell = h_flex().w(DATE_W).flex_none().gap(DATE_GAP).justify_end().text_size(FONT.medium);
-  if (state.dates === "blank") return cell;
-  const { start, end } = ends(t, state, period(item));
-  return cell
-    .child(div().text_color(start.color).child(start.text))
-    .child(div().text_color(t.dim).child("–"))
-    .child(div().w(END_W).text_color(end.color).child(end.text));
+  const blank = state.dates === "blank";
+  if (blank && !row.typable && !row.typing) return cell;
+  const none = { text: "", color: t.dim };
+  const parts = blank ? { start: none, end: none } : ends(t, state, period(item));
+  const slot = (which) => {
+    if (row.typing?.which === which) return field(view, t, row.typing);
+    const part = parts[which], text = div().text_color(part.color).child(part.text);
+    const box = h_flex().w(END_W).flex_none().when(which === "start", (el) => el.justify_end());
+    if (!row.typable) return box.child(text);
+    const press = (el) => el.id(`date-${item.id}-${which}`).cursor_text().on_click((_e, cx) => view.type(item, which, cx));
+    // 空けてある場所（束ねるだけの項目など）は、場所ごと押せる。文字があれば、文字だけ
+    return part.text ? box.child(press(text)) : press(box.h(FIELD_H));
+  };
+  // 日付が 1 つも無い行は「–」も出さない（場所は取る。打っている間は出す）
+  return cell.child(slot("start")).child(div().text_color(t.dim).when(blank && !row.typing, (el) => el.opacity(0)).child("–")).child(slot("end"));
+}
+
+// 日付を打つ入力欄（View の field。1 つを使い回す）。下線だけの枠で、日付の場所にそのまま収める。
+// 打ったものが保存できない形（typing.bad）のあいだは、下線を赤くする。
+// Enter は View の enter（field の submit）。欄の外を押すか Esc で、何も変えずにやめる。欄の中で押したものは、行へ通さない。
+// 期限は、場所の幅いっぱいの欄（表示も左寄せなので、文字は動かない）。
+// 開始日は表示が右寄せだが、入力欄の文字は左寄せにしかならないので、欄そのものを文字の幅にして右に寄せる:
+// いま打ってある文字（typing.text）を見えない文字として置いて幅を決め、その上に入力欄を重ねる。
+// 文字の右にはカーソルのぶん（CARET_ROOM）を足し、そのぶん欄を右へはみ出させる（文字の右端を、表示のときと同じ位置に保つ）
+function field(view, t, typing) {
+  const frame = (el) => el.id("date-field").h(FIELD_H).flex_none().border_b_1().border_color(typing.bad ? colors(t).error : t.accent)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_mouse_down_out((_e, cx) => view.stopTyping(cx))
+    .on_key_down((e, cx) => {
+      if (e.key !== "escape") return;
+      cx.stop_propagation();
+      view.stopTyping(cx);
+    });
+  const input = Input.new(view.field).size_full().text_size(FONT.medium).text_color(t.foreground);
+  if (typing.which === "end") return frame(h_flex().w(END_W)).child(input);
+  return h_flex().w(END_W).h(FIELD_H).flex_none().justify_end()
+    .child(frame(div().relative().max_w(END_W + CARET_ROOM).mr(-CARET_ROOM))
+      .child(div().pr(CARET_ROOM).opacity(0).child(typing.text || FIELD_HINT))
+      .child(div().absolute().left(0).top(0).size_full().child(input)));
 }
 
 // 期間の欄の、開始と期限の { text, color }。start / end は dates.js の period の文字（無ければ null）

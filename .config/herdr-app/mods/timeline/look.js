@@ -25,7 +25,8 @@ export function colors(t) {
     today: TODAY,           // 今日（見出しの数字・線・点）
     off: t.muted + "1a",    // 休みの日の帯
     edge: t.foreground + "40", // 横棒の縁の線（控えめに輪郭を出す。どの色の棒にも同じ線）
-    error: t.ansi1,         // 読めなかったときの知らせ（赤だが、項目の状態ではない）
+    error: t.ansi1,         // 読めなかった・保存できなかったときの知らせ（赤だが、項目の状態ではない）
+    ghost: t.foreground + "8c", // 棒を引いている間、元の位置に残す点線の枠
   };
   // 開いている担当外の親: 自分の担当分と同じ色を、下地に混ぜて薄くする（透明にはしない。後ろの帯や線が透けると、場所で色が変わるため）
   return {
@@ -79,6 +80,14 @@ export const FACE_MORE_GAP = 3; // 丸アイコンと「+2」の間
 export const WHO_W = 64;      // 題名の欄の中の、「担当」の列（丸アイコン 3 つと「+2」が入る幅）
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
 export const THIN = 4;        // 親（子を持つ行）の細い棒の高さ。太い棒はタスク（子を持たない行）だけ
+export const GRIP_OUT = 4;   // 棒の端を掴む場所を、棒の外側へ広げる幅（短い棒でも端を掴めるように）
+export const GRIP_MIN = 3, GRIP_MAX = 7; // 棒の端を掴む場所の、棒の内側の幅（棒の幅の 3 分の 1 を、この間に収める）
+export const PULL_MIN = 4;   // これより小さな動きは、引いたことにしない（行を押そうとして手がぶれたときに、日付を変えないため）
+export const NOTE_H = 30;    // 保存できなかったときの知らせ（画面の下の中央）の高さ
+export const NOTE_TITLE_W = 280; // その知らせの、題名の幅の上限
+export const FIELD_H = 18;   // 期間の欄で日付を打つ入力欄の高さ
+export const FIELD_HINT = "yy/mm/dd"; // その入力欄が空のときに出す、書き方の見本
+export const CARET_ROOM = 3; // 開始日の入力欄で、文字の右に足すカーソルのぶんの幅
 export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
 export const ROWS_PB = 8;     // タイムラインの行の並びの、いちばん下の空き
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き

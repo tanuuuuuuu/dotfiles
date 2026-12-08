@@ -21,10 +21,11 @@ export function store(storage) {
       try { return new Set(JSON.parse(storage.getItem(FOLDED) ?? "[]")); } catch { return new Set(); } // 壊れていたら、全部開いた状態から
     },
     setFolded(keys) { storage.setItem(FOLDED, JSON.stringify([...keys])); },
-    // 前回読んだ項目の控え: { at, items }（無ければ null）
+    // 前回読んだ項目の控え: { at, items, target }（無ければ null）。target は日付の保存先（プロジェクトとフィールドの ID）:
+    // 一緒に覚えておくと、開いた直後（読み直しが終わる前）から日付を変えられる。古い控えには無い
     kept(p) {
       try { return JSON.parse(storage.getItem(keptKey(p)) ?? "null"); } catch { return null; } // 壊れた控えは捨てて、読み直しに任せる
     },
-    keep(p, at, items) { storage.setItem(keptKey(p), JSON.stringify({ at, items })); },
+    keep(p, at, items, target) { storage.setItem(keptKey(p), JSON.stringify({ at, items, target })); },
   };
 }

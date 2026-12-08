@@ -11,10 +11,11 @@ import { day } from "./dates.js";
 // 控えに残っている古い形の項目（moved などが無い）は、分かる判定だけ当てる。
 export const LIMITS = { staleDays: 14, lagPoints: 20 };
 
-// 子イシューを束ねるだけの項目か: GitHub に子イシューが 1 件でもあって、期限が入っていない。
+// 子イシューを束ねるだけの項目か: GitHub に子イシューが 1 件でもあって、開始日も期限も入っていない。
 // 入れ物には「いつまでに終える」が無いので、期限の入れ忘れとしては扱わない（期限は、中の 1 件 1 件に付ける）。
+// 開始日だけ入っている項目は、入れ物ではなく予定のある項目なので、ふつうの「期限なし」として扱う（期限を消した親に「？」が出るように）。
 // 開いている自分の担当の子が無くても（画面では子の無い行に見えても）、GitHub に子があれば束ねる項目
-export const bundles = (item) => Boolean(item.sub) && !item.end;
+export const bundles = (item) => Boolean(item.sub) && !item.start && !item.end;
 export function checks(items, now, limits = {}) {
   const { staleDays, lagPoints } = { ...LIMITS, ...limits };
   const t = day(now), pct = (x) => `${Math.round(x * 100)}%`;

@@ -1,4 +1,4 @@
-// タイムラインの部品: 横軸の見出し（axis）、行の並び（rows）、横棒（stripe）。
+// タイムラインの部品: 横軸の見出し（axis）、行の並び（rows）、横棒（stripe）、棒を引いて日付を変えるための掴む場所（grip）と元の位置の枠（ghost）。
 // 行の左側（題名の欄・期間の欄・開閉の三角など）は row.js。
 // どの色・棒の形にするかは model.js の stateOf が決めた state を見るだけ（ここで項目を判定しない）
 import { div } from "gpui-kit";
@@ -8,7 +8,7 @@ import {
   FADED, SCROLL_W, ROWS_PB, AXIS_H, GRID, LABEL_PB, MONTH_LINE_TOP, MONTH_X, MONTH_TOP, DAY_TOP, DAY_W, DAY_PAD,
   TODAY_LINE, TODAY_DOT, TODAY_DOT_TOP, RADIUS, colors,
 } from "../look.js";
-import { clickable } from "./controls.js";
+import { hoverable } from "./controls.js";
 import { info, foldAll, dates } from "./row.js";
 
 // 横軸の見出し。上の段に年月、下の段に日の数字（GitHub のロードマップと同じ形。中身は axis.js の scale）。
@@ -59,12 +59,30 @@ export function stripe(t, row) {
     .when(!b.noStart, (el) => el.bg(color));
 }
 
+// 棒の掴む場所（透明。row.grips の 1 つ。どこが掴めるかは model.js の plan と drag.js が決める）。行の高さいっぱいに取る。
+// 押すと View の grab。端は左右に引く形、中は掴む形、棒の無い行（create）は十字のカーソルにする。
+// 押すだけでは何も変わらない（PULL_MIN より動かして初めて、引いたことになる）。
+// ax は横軸（{ per, from, to }: 1 日の幅と、表示する期間）。at は押した位置（棒を描く場所の左からの px）:
+// 届く位置と部品の大きさは同じ単位なので、その割合から出す（ズームに左右されない）
+function grip(view, row, g, ax) {
+  const el = div().id(`grip-${row.item.id}-${g.what}`).absolute().left(g.left).top(0).w(g.width).h(ROW)
+    .on_mouse_down("left", (e) => {
+      const at = e.local_position && e.bounds?.width ? g.left + (e.local_position.x / e.bounds.width) * g.width : null;
+      view.grab(row.item, g.what, ax, e, at);
+    });
+  return g.what === "move" ? el.cursor_grab() : g.what === "create" ? el.cursor_crosshair() : el.cursor_ew_resize();
+}
+
+// 棒を引いている間だけ出す、元の位置の点線の枠（b は axis.js の bar）
+const ghost = (t, b) => div().absolute().left(b.left).top(BAR_INSET).w(b.width).h(ROW - BAR_INSET * 2)
+  .rounded(RADIUS.bar).border(EDGE).border_dashed().border_color(colors(t).ghost);
+
 // 行の並び（model.js の plan の rows）。期限の無い項目は、棒なしの行になる。
 // たたんだ親の行には、親の細い棒の上に、中のタスクの棒（row.rollup）を重ねて出す。
 // 選んだ注意の種類に当たらない行は薄くする（row.faded）
 export function rows(view, t, p) {
   const { box, axis: s } = p;
-  const c = colors(t);
+  const c = colors(t), ax = { per: s.per, from: p.range.from, to: p.range.to };
   // 背景（休みの日の帯、目盛りの線、今日の線と点）は、行と一緒にスクロールさせず、表示する場所いっぱいに敷く。
   // こうすると、行が少なくても、見出しの線のすぐ下から下の端まで途切れない
   const back = div().absolute().left(box.left).top(0).w(box.chart).h_full()
@@ -79,12 +97,14 @@ export function rows(view, t, p) {
     .child(div().absolute().left(box.left + s.today - TODAY_DOT / 2).top(TODAY_DOT_TOP).w(TODAY_DOT).h(TODAY_DOT).rounded(RADIUS.today).bg(c.today))
     .child(div().id("timeline-rows").size_full().overflow_y_scrollbar()
       .child(v_flex().w_full().pb(ROWS_PB).pr(SCROLL_W).children(p.rows.map((row) =>
-        clickable(view, t, `row-${row.item.id}`, row.item, h_flex().h(ROW).items_center()
+        hoverable(t, `row-${row.item.id}`, h_flex().h(ROW).items_center()
           .when(row.faded, (el) => el.opacity(FADED))
           .child(div().w(box.info).flex_none().px(INFO_PAD).child(info(view, t, row.item, row.state, p.many, null, row)))
-          .child(dates(t, row.item, row.state))
+          .child(dates(view, t, row))
           .child(div().w(CHART_GAP).flex_none())
           .child(div().relative().w(box.chart).h(ROW).flex_none().overflow_hidden()
+            .when(Boolean(row.ghost), (el) => el.child(ghost(t, row.ghost)))
             .when(row.state.drawn, (el) => el.child(stripe(t, row)))
-            .children(row.rollup.map((task) => stripe(t, task)))))))));
+            .children(row.rollup.map((task) => stripe(t, task)))
+            .children(row.grips.map((g) => grip(view, row, g, ax)))))))));
 }

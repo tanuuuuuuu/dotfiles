@@ -1,4 +1,4 @@
-// どの部品からも使う、汎用の部品: ボタンの組、小さな見出しの文字、押すと項目を開く行、真ん中に出すメッセージ。
+// どの部品からも使う、汎用の部品: ボタンの組、小さな見出しの文字、乗せると下地が付く行、押すと項目を開く行、真ん中に出すメッセージ。
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { PROSE, FONT, RADIUS } from "../look.js";
@@ -27,9 +27,15 @@ export function caption(t, text) {
   return div().flex_none().font_family(PROSE).text_size(FONT.label).font_semibold().text_color(t.muted).child(text);
 }
 
-// 押すと、その項目を普段のブラウザで開く行（注意の一覧と、タイムラインの行）
+// カーソルを乗せると薄い下地が付く行（どの行を見ているかの目印）。押しても何も起きない（タイムラインの行。
+// イシューを開くのは題名だけ: row.js の info）
+export function hoverable(t, id, el) {
+  return el.id(id).rounded(RADIUS.row).hover((s) => s.bg(t.hover));
+}
+
+// 押すと、その項目を普段のブラウザで開く行（注意の一覧）
 export function clickable(view, t, id, item, el) {
-  return el.id(id).rounded(RADIUS.row).hover((s) => s.bg(t.hover)).cursor_pointer().on_click(() => view.open(item));
+  return hoverable(t, id, el).cursor_pointer().on_click(() => view.open(item));
 }
 
 // 画面の真ん中に出す知らせ（設定が読めない・読み込み中）

@@ -6,6 +6,7 @@ import { day } from "./dates.js";
 import { checks, bundles } from "./checks.js";
 import { tree } from "./tree.js";
 import { span, scale, bar } from "./axis.js";
+import { grips } from "./drag.js";
 import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
 
 // 表示する期間の選び方: [名前, ボタンの文字]。中身は axis.js の span
@@ -24,9 +25,9 @@ export const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], [
 //   title    題名の文字の濃さ（テーマの色の名前）: foreground = 濃い文字（タスク）/
 //            muted = 薄い文字（自分の親・閉じた親）/ dim = いちばん薄い文字（開いている担当外の親）
 //   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤（自分の担当分。親なら一段薄い文字）/
-//            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので。
-//            子イシューを束ねるだけの項目も同じ。期限の入れ忘れとしては扱わないので）/
-//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行と束ねるだけの項目）
+//            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので）/
+//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行と、子イシューを束ねるだけの項目。
+//            束ねるだけの項目は、期限の入れ忘れとしては扱わないので）
 export function stateOf(item, now, parent = false) {
   const outside = Boolean(item.outside);
   const kind = outside && item.closed ? "done" : item.doing ? "doing" : "todo";
@@ -39,7 +40,7 @@ export function stateOf(item, now, parent = false) {
     bar: kind === "done" ? "done" : late ? "late" : kind,
     shape: parent ? "thin" : "thick",
     title: away ? "dim" : outside || parent ? "muted" : "foreground",
-    dates: !outside && !bundle ? "check" : !item.start && !item.end ? "blank" : away || bundle ? "quiet" : "plain",
+    dates: !outside && !bundle ? "check" : !item.start && !item.end ? "blank" : away ? "quiet" : "plain",
   };
 }
 
@@ -70,7 +71,8 @@ export function spotlight(list, hits, spot) {
   return spot && list.some((r) => hit.has(r.item.id) || r.hidden.some((id) => hit.has(id))) ? hit : null;
 }
 
-// render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded pick spot limits daysOff width）。
+// render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded pick spot limits daysOff width。
+// 日付を変えるための drag saving targets typing は、無くてもよい）。
 // now は今日（"2026-12-08"）
 export function plan(s, now) {
   const items = s.projects.filter((p) => !s.only || p.name === s.only).flatMap((p) => s.items[p.name] ?? []);
@@ -96,11 +98,30 @@ export function plan(s, now) {
   // たたんだ中に当たる項目がある行も、薄くしない。
   // rollup は、たたんだ親の行に重ねて出す、中のタスクの棒（期限のあるものだけ。[{ id, state, bar }]）。
   // たたむと中で何がいつ動くかが見えなくなるので、親の細い棒の上に、隠れているタスクの棒をそのまま載せる
+  // 棒を引いている最中の行（s.drag。View の grab / pull）は、引いたぶんの日付（s.drag.now）で描き、元の位置を ghost に残す。
+  // 項目そのものは、離して保存するまで変えない（引いている間は、並びも横軸も元の日付のまま。行が動かないように）。
+  // grips は掴む場所（drag.js）: 自分の担当の行だけ（タスクも親も。つなぎの行＝担当外の親・閉じた親は掴めない）。
+  // 棒があれば棒の端と中、棒が無ければ（期限なし）行の幅いっぱいが create（引いて開始日と期限を入れる）。
+  // たたんだ親は掴めない（中のタスクの棒を重ねて出しているので、どれを掴んだのか分からなくなる。開いてから動かす）。
+  // 保存先（s.targets）が分かっているプロジェクトで、保存している間は掴めない（読み直している間は掴める）。
+  // 引いている間は、その行の幅いっぱいを掴んだ種類の場所にする（カーソルの形を保つ）
+  const pulling = s.drag?.moved ? s.drag : null;
+  const ready = !s.saving;
   const rows = list.map((row) => {
-    const state = stateOf(row.item, now, row.kids > 0);
+    const held = pulling?.id === row.item.id;
+    const item = held ? { ...row.item, ...pulling.now } : row.item;
+    const state = stateOf(item, now, row.kids > 0);
     const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    const rollup = row.inside.filter((item) => item.end).map((item) => ({ id: item.id, state: stateOf(item, now), bar: bar(item, range, box.chart) }));
-    return { ...row, state, warn, nested, rollup, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+    const rollup = row.inside.filter((task) => task.end).map((task) => ({ id: task.id, state: stateOf(task, now), bar: bar(task, range, box.chart) }));
+    const shape = state.drawn ? bar(item, range, box.chart) : null;
+    const whole = [{ left: 0, width: box.chart }];
+    // 期間の欄の日付を打って変えられるか（自分の担当の行。たたんだ親も。日付の欄は、どの行のものか紛れないので）
+    const typable = ready && !state.outside && Boolean(s.targets?.[item.project]);
+    const can = ready && !state.outside && !(row.kids > 0 && !row.open) && Boolean(s.targets?.[item.project]);
+    return { ...row, item, state, warn, nested, rollup, faded: Boolean(focus) && !focus.has(item.id) && !warn, bar: shape,
+      grips: pulling ? (held ? whole.map((g) => ({ ...g, what: pulling.what })) : []) : !can ? [] : shape ? grips(shape) : whole.map((g) => ({ ...g, what: "create" })),
+      ghost: held && row.item.end ? bar(row.item, range, box.chart) : null,
+      typable, typing: s.typing?.id === item.id ? s.typing : null }; // typing は、いま打っている日付（View の type）
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {

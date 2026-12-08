@@ -38,5 +38,7 @@ test("項目の控え: プロジェクトごとのキー、壊れていたら nu
   store(mem).keep(p, 123, [{ id: "1" }]);
   assert.equal(mem.m.get("timeline.items:example/1"), '{"at":123,"items":[{"id":"1"}]}');
   assert.deepEqual(store(mem).kept(p), { at: 123, items: [{ id: "1" }] });
+  store(mem).keep(p, 124, [{ id: "1" }], { project: "P", start: "S", end: "E" }); // 日付の保存先も一緒に覚える
+  assert.deepEqual(store(mem).kept(p).target, { project: "P", start: "S", end: "E" });
   assert.equal(store(memory({ "timeline.items:example/1": "{壊れ" })).kept(p), null);
 });

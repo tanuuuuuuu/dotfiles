@@ -22,3 +22,14 @@ export const weekStart = (n) => n - ((new Date(n * DAY).getUTCDay() + 6) % 7); /
 export const iso = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 export const weekday = (n) => new Date(n * DAY).getUTCDay(); // 0 が日曜
 export const back = (n) => new Date(n * DAY).toISOString().slice(0, 10); // 日数を "YYYY-MM-DD" に戻す
+
+// 期間の欄に打った日付（表示と同じ「26/12/24」の形）を "2026-12-24" に直す。
+// 空なら null（その日付を消す）。形が違う・暦に無い日付なら undefined（保存しない）
+export function typedDate(text) {
+  const s = text.trim();
+  if (!s) return null;
+  const m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(s);
+  if (!m) return undefined;
+  const v = `20${m[1]}-${m[2]}-${m[3]}`, n = day(v);
+  return Number.isFinite(n) && back(n) === v ? v : undefined;
+}

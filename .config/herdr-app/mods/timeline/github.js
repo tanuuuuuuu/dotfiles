@@ -11,9 +11,11 @@ import { today } from "./dates.js";
 // 親については、同じプロジェクトでの日付と Status も読む（自分の担当ではない親を、期間と状態の色つきで出すため）。
 // 担当者（丸アイコンで出す）は、項目にも親にも読む。下書きは Assignable ではないので、W を使わずに同じ中身を直に書く。
 // 自分のログイン名（viewer）も読む: 担当者の並びで、自分をいちばん先に出すため。
+// 開始日と期限のフィールドの ID も読む（startField / endField）: 画面で引いて変えた日付を保存するとき、名前ではなく ID で指すため。
 export const QUERY = `query($o:String!,$n:Int!,$q:String!,$s:String!,$e:String!,$p:String!,$after:String){
   viewer{ login }
   repositoryOwner(login:$o){ ... on ProjectV2Owner{ projectV2(number:$n){ id
+    startField: field(name:$s){ ... on ProjectV2FieldCommon{ id } } endField: field(name:$e){ ... on ProjectV2FieldCommon{ id } }
     items(first:100, after:$after, query:$q){ pageInfo{ hasNextPage endCursor } nodes{ id updatedAt
       status: fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } }
       start: fieldValueByName(name:$s){ ... on ProjectV2ItemFieldDateValue{ date } }
@@ -41,12 +43,31 @@ export function args(project, after) {
     ...(after ? ["-f", `after=${after}`] : [])];
 }
 
-// 答えの 1 ページ分。project はプロジェクトの ID（親イシューの日付を、同じプロジェクトのものから拾うのに使う）、me は自分のログイン名。
+// 答えの 1 ページ分。project はプロジェクトの ID（親イシューの日付を、同じプロジェクトのものから拾うのに使う）、me は自分のログイン名、
+// fields は開始日と期限のフィールドの ID（{ start, end }。見つからなければ null。保存に使う）。
 // プロジェクトが見つからない（番号ちがい・権限なし）ときは理由を投げる
 export function page(json) {
   const items = json?.data?.repositoryOwner?.projectV2?.items;
   if (!items) throw new Error(json?.errors?.[0]?.message ?? "プロジェクトが見つかりません");
-  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null, project: json.data.repositoryOwner.projectV2.id ?? null, me: json.data.viewer?.login ?? null };
+  const project = json.data.repositoryOwner.projectV2;
+  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null, project: project.id ?? null, me: json.data.viewer?.login ?? null,
+    fields: { start: project.startField?.id ?? null, end: project.endField?.id ?? null } };
+}
+
+// 日付を保存する gh の引数。target は保存先（{ project, start, end }: プロジェクトの ID と、開始日・期限のフィールドの ID）、
+// item は項目の ID、changes は変える日付だけ（{ start?, end? }。"2026-12-24" か、空にするなら null）。
+// 変えるフィールドごとに 1 つの書き換えを、1 回の問い合わせにまとめる（空にするのは、取り消しで「入っていなかった」に戻すときだけ）
+export function saveArgs(target, item, changes) {
+  const list = Object.entries(changes);
+  const vars = list.flatMap(([key, date]) => [`$${key}Field:ID!`, ...(date ? [`$${key}:Date!`] : [])]);
+  const body = list.map(([key, date]) => {
+    const input = `projectId:$project,itemId:$item,fieldId:$${key}Field`;
+    return date ? `${key}: updateProjectV2ItemFieldValue(input:{${input},value:{date:$${key}}}){ clientMutationId }`
+      : `${key}: clearProjectV2ItemFieldValue(input:{${input}}){ clientMutationId }`;
+  });
+  return ["api", "graphql", "-f", `query=mutation($project:ID!,$item:ID!,${vars.join(",")}){ ${body.join(" ")} }`,
+    "-f", `project=${target.project}`, "-f", `item=${item}`,
+    ...list.flatMap(([key, date]) => ["-f", `${key}Field=${target[key]}`, ...(date ? ["-f", `${key}=${date}`] : [])])];
 }
 
 // 担当者の並び: [{ login, avatar }]（avatar は画像の URL）。自分（me）が入っていれば、いちばん先に出す（ほかの人の順は GitHub のまま）

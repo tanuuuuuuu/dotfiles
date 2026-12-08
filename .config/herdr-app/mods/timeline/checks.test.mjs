@@ -22,12 +22,12 @@ test("注意の判定", () => {
     item({ ...base, id: "kids-done-but-ongoing", sub: { total: 11, done: 11 }, progress: 0.42, entered: true }),
     item({ id: "old-cache", end: "2027-01-01" }),                             // 控えに残った古い形
     item({ ...base, id: "bundle", start: null, end: null, sub: { total: 10, done: 8 } }),          // 子イシューを束ねるだけの項目は、期限なしに数えない
-    item({ ...base, id: "bundle-started", end: null, sub: { total: 2, done: 0 } }),                 // 開始日だけ入っていても同じ
+    item({ ...base, id: "bundle-started", end: null, sub: { total: 2, done: 0 } }),                 // 開始日が入っていれば、入れ物ではない（期限なしに数える）
   ];
   const got = Object.fromEntries(checks(list, now).map((c) => [c.key, c.hits.map((h) => h.item.id)]));
-  assert.deepEqual(got, { undated: ["undated"], late: ["late"], stale: ["stale"], lag: ["lag"], blocked: ["blocked"], done: ["done"] });
+  assert.deepEqual(got, { undated: ["undated", "bundle-started"], late: ["late"], stale: ["stale"], lag: ["lag"], blocked: ["blocked"], done: ["done"] });
   const why = Object.fromEntries(checks(list, now).flatMap((c) => c.hits.map((h) => [h.item.id, h.why])));
-  assert.deepEqual(why, { undated: "", late: "53日超過", stale: "47日動きなし", lag: "経過 50% · 進み 30%", blocked: "← r#5 ほか1件", done: "子 4/4 完了" });
+  assert.deepEqual(why, { undated: "", "bundle-started": "", late: "53日超過", stale: "47日動きなし", lag: "経過 50% · 進み 30%", blocked: "← r#5 ほか1件", done: "子 4/4 完了" });
   // しきい値は変えられる
   assert.deepEqual(checks(list, now, { staleDays: 13 }).find((c) => c.key === "stale").hits.map((h) => h.item.id), ["stale", "moved-13"]);
   assert.deepEqual(checks(list, now, { lagPoints: 5 }).find((c) => c.key === "lag").hits.map((h) => h.item.id), ["lag", "on-track"]);
