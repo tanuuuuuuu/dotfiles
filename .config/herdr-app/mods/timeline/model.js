@@ -3,7 +3,7 @@
 //   layout   画面の幅の割り振り
 //   plan     render() が組み立てに使う値を、View の状態からまとめて出す（絞り込みやグループ分けはここに足す）
 import { day } from "./dates.js";
-import { checks } from "./checks.js";
+import { checks, bundles } from "./checks.js";
 import { tree } from "./tree.js";
 import { span, scale, bar } from "./axis.js";
 import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
@@ -24,20 +24,22 @@ export const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], [
 //   title    題名の文字の濃さ（テーマの色の名前）: foreground = 濃い文字（タスク）/
 //            muted = 薄い文字（自分の親・閉じた親）/ dim = いちばん薄い文字（開いている担当外の親）
 //   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤（自分の担当分。親なら一段薄い文字）/
-//            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので）/
-//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行）
+//            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので。
+//            子イシューを束ねるだけの項目も同じ。期限の入れ忘れとしては扱わないので）/
+//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行と束ねるだけの項目）
 export function stateOf(item, now, parent = false) {
   const outside = Boolean(item.outside);
   const kind = outside && item.closed ? "done" : item.doing ? "doing" : "todo";
   const away = outside && kind !== "done";
   const late = Boolean(item.end) && kind !== "done" && day(item.end) < day(now);
+  const bundle = !outside && bundles(item); // 子イシューを束ねるだけの項目（checks.js）。期限の「？」を出さない
   return {
     kind, outside, away, parent, late,
     drawn: Boolean(item.end),
     bar: kind === "done" ? "done" : late ? "late" : kind,
     shape: parent ? "thin" : "thick",
     title: away ? "dim" : outside || parent ? "muted" : "foreground",
-    dates: !outside ? "check" : !item.start && !item.end ? "blank" : away ? "quiet" : "plain",
+    dates: !outside && !bundle ? "check" : !item.start && !item.end ? "blank" : away || bundle ? "quiet" : "plain",
   };
 }
 

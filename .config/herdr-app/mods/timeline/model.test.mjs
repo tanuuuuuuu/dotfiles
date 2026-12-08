@@ -23,6 +23,17 @@ test("項目の状態: 自分の担当分", () => {
   assert.equal(stateOf(item({}), now).outside, false);
 });
 
+test("項目の状態: 子イシューを束ねるだけの項目は、期限の「？」を出さない", () => {
+  const sub = { total: 10, done: 8 };
+  // 日付が 1 つも無ければ空ける。開始日だけなら、開始日を薄い文字で出して期限は空ける
+  assert.equal(stateOf(item({ sub }), now).dates, "blank");
+  assert.equal(stateOf(item({ sub, start: "2026-12-01" }), now).dates, "quiet");
+  // 期限が入っていれば、ふつうの項目と同じ（開始日が無ければ「？」、期限切れなら赤）
+  assert.equal(stateOf(item({ sub, end: "2026-12-31" }), now).dates, "check");
+  // 子イシューの無い項目は、今までどおり「？」で目立たせる
+  assert.equal(stateOf(item({}), now).dates, "check");
+});
+
 test("項目の状態: つなぎの行（自分の担当ではない親）", () => {
   // 閉じた親: 緑。期限を過ぎていても期限切れとはしない。日付はそのまま出す
   const closed = stateOf(item({ outside: true, closed: true, start: "2026-01-01", end: "2026-01-31" }), now);

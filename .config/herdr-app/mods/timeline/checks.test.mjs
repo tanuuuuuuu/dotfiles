@@ -21,6 +21,8 @@ test("注意の判定", () => {
     item({ ...base, id: "done", sub: { total: 4, done: 4 }, progress: 1 }),
     item({ ...base, id: "kids-done-but-ongoing", sub: { total: 11, done: 11 }, progress: 0.42, entered: true }),
     item({ id: "old-cache", end: "2027-01-01" }),                             // 控えに残った古い形
+    item({ ...base, id: "bundle", start: null, end: null, sub: { total: 10, done: 8 } }),          // 子イシューを束ねるだけの項目は、期限なしに数えない
+    item({ ...base, id: "bundle-started", end: null, sub: { total: 2, done: 0 } }),                 // 開始日だけ入っていても同じ
   ];
   const got = Object.fromEntries(checks(list, now).map((c) => [c.key, c.hits.map((h) => h.item.id)]));
   assert.deepEqual(got, { undated: ["undated"], late: ["late"], stale: ["stale"], lag: ["lag"], blocked: ["blocked"], done: ["done"] });
