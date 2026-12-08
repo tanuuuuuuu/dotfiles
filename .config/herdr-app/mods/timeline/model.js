@@ -82,12 +82,13 @@ export function plan(s, now) {
   // 子を持つ行が 1 つでもあるか。1 つも無いときは、行の頭の開閉の三角の場所を取らない（全部の行が左に浮いて見えるため）
   const nested = parents.length > 0;
   const focus = spotlight(list, picked.hits, s.spot);
-  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested を足したもの。
+  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested・
+  // parent（子を持つ行。たたんでいても親。棒を細くし、題名と日付を控えめにする）を足したもの。
   // たたんだ中に当たる項目がある行も、薄くしない
   const rows = list.map((row) => {
     const state = stateOf(row.item, now);
     const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    return { ...row, state, warn, nested, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+    return { ...row, state, warn, nested, parent: row.kids > 0, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {

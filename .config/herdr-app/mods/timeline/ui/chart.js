@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { period } from "../dates.js";
 import {
   PROSE, FONT, ROW, DATE_W, END_W, CHART_GAP, INFO_PAD, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
-  MARK, RING, EDGE, FACE, FACE_RING, FACE_LAP, FACE_MAX, WHO_W, BAR_INSET, SCROLL_W, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
+  MARK, RING, EDGE, THIN, FACE, FACE_RING, FACE_LAP, FACE_MAX, WHO_W, BAR_INSET, SCROLL_W, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
 } from "../look.js";
 import { clickable } from "./controls.js";
 
@@ -40,7 +40,8 @@ export function faces(view, t, item) {
 
 // 題名の欄。印・題名・リポジトリと番号（複数のプロジェクトを出しているときは、その名前も）。
 // why は注意の一覧で添える理由（「47日動きなし」など）。depth は親子の並びでの字下げの段数。
-// つなぎの行（outside）は薄い文字にする（閉じた親は緑の印で、開いている担当外の親は薄い印と棒で分かる）
+// 親（子を持つ行）の題名は控えめにする: 自分の親と閉じた親は薄い文字、開いている担当外の親はいちばん薄い文字。
+// 濃い文字は、タスク（子を持たない行）だけ
 // row はタイムラインの行のときだけ渡す（model.js の plan の行。warn = たたんだ中に注意の対象がある）。
 // そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添え、
 // 番号の後ろに「担当」の列（担当者の丸アイコン）を出す（注意の一覧には出さない）。
@@ -51,7 +52,7 @@ export function info(view, t, item, state, many, why, row = null) {
   return h_flex().gap(INFO_GAP).items_center().min_w(0)
     .when(depth > 0, (el) => el.child(div().w(depth * INDENT - INFO_GAP).flex_none()))
     .child(row?.nested ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(fold(view, t, row)).child(mark(t, state)) : mark(t, state))
-    .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(state.outside ? t.muted : t.foreground).child(item.title))
+    .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(state.away ? t.dim : state.outside || row?.parent ? t.muted : t.foreground).child(item.title))
     .when(Boolean(row) && row.kids > 0 && !row.open, (el) => el.child(div().flex_none().text_size(FONT.small).text_color(row.warn ? c.warn : t.dim).child(`+${row.hidden.length}`)))
     .when(Boolean(why), (el) => el.child(div().flex_none().font_family(PROSE).text_size(FONT.small).text_color(c.warn).child(why)))
     .when(item.pr, (el) => el.child(div().flex_none().text_size(FONT.tiny).text_color(t.dim).child("PR")))
@@ -123,7 +124,8 @@ export function axis(view, t, p) {
 //          入っていない日付は「？」にせず空ける（片方だけなら「–」は出す）
 //   plain  閉じた親。入っている日付をそのまま出す（入れ忘れや期限切れとしては扱わない）
 //   blank  日付が 1 つも無い、つなぎの行。空けておく
-export function dates(t, item, state) {
+// parent（子を持つ行）の日付は、一段薄くする（入っていない日付の「？」、期限切れの赤、閉じた親の緑は変えない）
+export function dates(t, item, state, parent = false) {
   const c = colors(t);
   const cell = h_flex().w(DATE_W).flex_none().gap(4).justify_end().text_size(FONT.medium);
   if (state.dates === "blank") return cell;
@@ -136,22 +138,29 @@ export function dates(t, item, state) {
   }
   if (state.dates === "plain") {
     return cell
-      .child(div().text_color(t.muted).child(start ?? ""))
+      .child(div().text_color(t.dim).child(start ?? ""))
       .child(div().text_color(t.dim).child("–"))
       .child(div().w(END_W).text_color(c.done).child(end ?? "")); // 終わりの日は緑（期限切れの赤と同じく、状態を色で示す）
   }
   return cell
-    .child(div().text_color(start ? t.muted : c.warn).child(start ?? "？"))
+    .child(div().text_color(!start ? c.warn : parent ? t.dim : t.muted).child(start ?? "？"))
     .child(div().text_color(t.dim).child("–"))
-    .child(div().w(END_W).text_color(!end ? c.warn : state.late ? c.late : t.foreground).child(end ?? "？"));
+    .child(div().w(END_W).text_color(!end ? c.warn : state.late ? c.late : parent ? t.muted : t.foreground).child(end ?? "？"));
 }
 
 // 横棒。色は state.bar（進行中は青、まだ始めていないものは灰色、期限を過ぎたものは赤、閉じた親は緑）。
 // 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。開いている担当外の親は、同じ色を下地に混ぜた薄い色で塗る。
 // 縁に控えめな線を引いて輪郭を出す。表示する期間の外へ続いている側（cutLeft / cutRight）は、
-// 角を丸めず、線も引かない（その先に続いていると分かるように）
+// 角を丸めず、線も引かない（その先に続いていると分かるように）。
+// 親（row.parent。子を持つ行）は、細い棒にする（太い棒を追えば、実際に動くタスクだけが目に入るように）。
+// 細い棒は塗るだけで、縁の線は引かない。開始日が無い親は、期限の日だけの短い細い棒になる
 export function stripe(t, row) {
   const c = colors(t), b = row.bar, away = row.state.away, color = away ? c.away(row.state.bar) : c[row.state.bar];
+  if (row.parent) {
+    return div().absolute().left(b.left).top((ROW - THIN) / 2).w(b.width).h(THIN).bg(color)
+      .when(!b.cutLeft, (el) => el.rounded_l(RADIUS.thin))
+      .when(!b.cutRight, (el) => el.rounded_r(RADIUS.thin));
+  }
   const line = b.noStart ? RING : EDGE; // 枠だけの棒は、枠そのものが棒なので太く、棒の色で引く
   return div().absolute().left(b.left).top(BAR_INSET).w(b.width).h(ROW - BAR_INSET * 2)
     .border_t(line).border_b(line).border_color(b.noStart ? color : away ? c.awayEdge : c.edge)
@@ -182,7 +191,7 @@ export function rows(view, t, p) {
         clickable(view, t, `row-${row.item.id}`, row.item, h_flex().h(ROW).items_center()
           .when(row.faded, (el) => el.opacity(0.3))
           .child(div().w(box.info).flex_none().px(INFO_PAD).child(info(view, t, row.item, row.state, p.many, null, row)))
-          .child(dates(t, row.item, row.state))
+          .child(dates(t, row.item, row.state, row.parent))
           .child(div().w(CHART_GAP).flex_none())
           .child(div().relative().w(box.chart).h(ROW).flex_none().overflow_hidden()
             .when(row.state.drawn, (el) => el.child(stripe(t, row)))))))));

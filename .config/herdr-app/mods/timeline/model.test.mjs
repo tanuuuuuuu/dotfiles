@@ -79,6 +79,7 @@ test("組み立てに使う値: たたんだ中に当たる行は薄くせず、
   assert.equal(p.many, true);
   assert.deepEqual(p.rows.map((r) => [r.item.id, r.warn, r.faded]), [["solo", false, true], ["p", true, false]]);
   assert.deepEqual(p.parents, ["p"]);
+  assert.deepEqual(p.rows.map((r) => r.parent), [false, true]); // 子を持つ行は、たたんでいても親
   assert.equal(p.allFolded, true);
   assert.deepEqual(p.failed, [{ name: "見本 2", error: "読めませんでした" }]);
   assert.equal(p.blank, false);

@@ -75,6 +75,7 @@ export const FACE_LAP = 5;    // 丸アイコンを重ねる幅
 export const FACE_MAX = 3;    // 丸アイコンを並べる人数の上限（超えた分は「+2」）
 export const WHO_W = 64;      // 題名の欄の中の、「担当」の列（丸アイコン 3 つと「+2」が入る幅）
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
+export const THIN = 4;        // 親（子を持つ行）の細い棒の高さ。太い棒はタスク（子を持たない行）だけ
 export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き
 export const AXIS_H = 42;     // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
@@ -87,4 +88,5 @@ export const RADIUS = {
   row: 5,     // 押せる行（注意の一覧・タイムライン）
   fold: 4,    // 開閉の三角のボタン
   bar: 3,     // 横棒
+  thin: 2,    // 親の細い棒
 };
