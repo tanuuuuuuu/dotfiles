@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { period } from "../dates.js";
 import {
   PROSE, FONT, ROW, DATE_W, END_W, CHART_GAP, INFO_PAD, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
-  MARK, RING, BAR_INSET, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
+  MARK, RING, EDGE, BAR_INSET, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
 } from "../look.js";
 import { clickable } from "./controls.js";
 
@@ -115,11 +115,17 @@ export function dates(t, item, state) {
 }
 
 // 横棒。色は state.bar（進行中は青、まだ始めていないものは灰色、期限を過ぎたものは赤、閉じた親は緑）。
-// 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ
+// 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。
+// 縁に控えめな線を引いて輪郭を出す。表示する期間の外へ続いている側（cutLeft / cutRight）は、
+// 角を丸めず、線も引かない（その先に続いていると分かるように）
 export function stripe(t, row) {
-  const b = row.bar, color = colors(t)[row.state.bar];
-  const el = div().absolute().left(b.left).top(BAR_INSET).w(b.width).h(ROW - BAR_INSET * 2).rounded(RADIUS.bar);
-  return b.noStart ? el.border(RING).border_color(color) : el.bg(color);
+  const c = colors(t), b = row.bar, color = c[row.state.bar];
+  const line = b.noStart ? RING : EDGE; // 枠だけの棒は、枠そのものが棒なので太く、棒の色で引く
+  return div().absolute().left(b.left).top(BAR_INSET).w(b.width).h(ROW - BAR_INSET * 2)
+    .border_t(line).border_b(line).border_color(b.noStart ? color : c.edge)
+    .when(!b.cutLeft, (el) => el.rounded_l(RADIUS.bar).border_l(line))
+    .when(!b.cutRight, (el) => el.rounded_r(RADIUS.bar).border_r(line))
+    .when(!b.noStart, (el) => el.bg(color));
 }
 
 // 行（model.js の plan の rows）。期限の無い項目と、開いているが自分の担当ではない親は、棒なしの行になる。

@@ -55,6 +55,7 @@ export function scale(range, width, daysOff = []) {
 
 // 1 件の横棒の位置（px）。期間の外にはみ出す分は端で切る。
 //   left / width: 棒。開始日が無いものは期限の日だけの短い棒にする（noStart）
+//   cutLeft / cutRight: 表示する期間の外へ続いていて、その端で切ったか（切った側は角を丸めず、枠線も引かない）
 // 期限を過ぎているか（色）は、ここではなく model.js の stateOf が決める
 export function bar(item, range, width) {
   const per = width / (range.to - range.from), x = (n) => (n - range.from) * per;
@@ -62,5 +63,5 @@ export function bar(item, range, width) {
   const a = Math.max(0, x(start)), b = Math.min(width, x(end));
   const min = 4;
   const left = Math.min(Math.max(0, width - min), b - a < min ? Math.max(0, b - min) : a);
-  return { left, width: Math.max(min, b - a), noStart: !item.start };
+  return { left, width: Math.max(min, b - a), noStart: !item.start, cutLeft: x(start) < 0, cutRight: x(end) > width };
 }

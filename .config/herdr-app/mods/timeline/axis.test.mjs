@@ -65,17 +65,24 @@ test("横軸の見出し: 狭くなるにつれ、数字は毎週の月曜・隔
 test("横棒の位置", () => {
   const range = { from: day("2026-12-01"), to: day("2026-12-31"), today: day("2026-12-08") }; // 30 日を 300px = 1 日 10px
   assert.deepEqual(bar(item({ start: "2026-12-03", end: "2026-12-05" }), range, 300),
-    { left: 20, width: 30, noStart: false });
-  // 期間の外へはみ出す分は端で切る
+    { left: 20, width: 30, noStart: false, cutLeft: false, cutRight: false });
+  // 期間の外へはみ出す分は端で切る（切った側が分かる）
   const wide = bar(item({ start: "2026-07-01", end: "2027-06-30" }), range, 300);
-  assert.deepEqual([wide.left, wide.width], [0, 300]);
+  assert.deepEqual([wide.left, wide.width, wide.cutLeft, wide.cutRight], [0, 300, true, true]);
+  const tail = bar(item({ start: "2026-11-20", end: "2026-12-05" }), range, 300);   // 前から続いてきて、期間の中で終わる
+  assert.deepEqual([tail.left, tail.width, tail.cutLeft, tail.cutRight], [0, 50, true, false]);
+  const head = bar(item({ start: "2026-12-21", end: "2027-01-10" }), range, 300);   // 期間の中で始まって、先へ続く
+  assert.deepEqual([head.left, head.width, head.cutLeft, head.cutRight], [200, 100, false, true]);
+  // ちょうど期間の端で始まる・終わるものは、切っていない
+  const exact = bar(item({ start: "2026-12-01", end: "2026-12-30" }), range, 300);
+  assert.deepEqual([exact.left, exact.width, exact.cutLeft, exact.cutRight], [0, 300, false, false]);
   // 開始日が無ければ、期限の日だけの短い棒
   const dot = bar(item({ end: "2026-12-10" }), range, 300);
   assert.deepEqual([dot.left, dot.width, dot.noStart], [90, 10, true]);
   // 期間より前に終わったものも、左端に細く残す
   const gone = bar(item({ start: "2026-10-01", end: "2026-10-31" }), range, 300);
-  assert.deepEqual([gone.left, gone.width], [0, 4]);
+  assert.deepEqual([gone.left, gone.width, gone.cutLeft, gone.cutRight], [0, 4, true, false]);
   // 期間より後に始まるものは、右端に細く残す
   const far = bar(item({ start: "2027-02-01", end: "2027-02-28" }), range, 300);
-  assert.deepEqual([far.left, far.width], [296, 4]);
+  assert.deepEqual([far.left, far.width, far.cutLeft, far.cutRight], [296, 4, false, true]);
 });

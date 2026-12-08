@@ -14,6 +14,7 @@ export function colors(t) {
     warn: t.ansi3,          // 注意（入っていない日付・注意の理由・件数）
     today: TODAY,           // 今日（見出しの数字・線・点）
     off: t.muted + "1a",    // 休みの日の帯
+    edge: t.foreground + "40", // 横棒の縁の線（控えめに輪郭を出す。どの色の棒にも同じ線）
     error: t.ansi1,         // 読めなかったときの知らせ（赤だが、項目の状態ではない）
   };
 }
@@ -48,6 +49,7 @@ export const FOLD_W = 14, FOLD_H = 16, FOLD_GAP = 3; // 開閉の三角の場所
 export const ARROW = 11;      // 開閉の三角の絵の大きさ
 export const MARK = 8;        // 状態の印（丸）の直径
 export const RING = 1.5;      // 枠だけの印・枠だけの棒の、線の太さ
+export const EDGE = 1;        // 横棒の縁の線の太さ
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き
 export const AXIS_H = 42;     // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
