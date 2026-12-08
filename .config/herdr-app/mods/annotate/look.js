@@ -7,6 +7,7 @@ export const PROSE = "Hiragino Sans";
 export const FONT = {
   title: 15,     // 画面の題名、メッセージの題名
   body: 13,      // 発言・コメント・入力欄の文字
+  cell: 12,      // 表のセルの文字（表が場所を取りすぎないよう、本文より少し小さくする）
   label: 12,     // ボタン・件数・知らせ・題名の横の説明
   medium: 11.5,  // 画像の置き場の文字
   small: 11,     // 札の見出し・引用の 1 行・画像を外す ×
@@ -26,11 +27,13 @@ export const ICON = 22;       // 札の見出しに置く、印のボタンの�
 export const THUMB = 64;      // 付けた画像の表示の大きさ
 // 画像の置き場の高さ。全体へのコメントの欄では、付けた画像もこの大きさにする（画像を付けても欄の高さが変わらないよう、そろえる）
 export const DROP_H = 40;
-export const CELL_PX = 10;    // 表のセルの左右の余白
+// 表のセルの余白。本文より行が間延びしないよう、狭くしてある（上下 4px で、1 行がおよそ 27px）
+export const CELL_PX = 8;     // 左右
+export const CELL_PY = 4;     // 上下
 // 表の短い中身（数字や単語）を折り返さないための、列の幅の下限。
 // 列の幅の比（split.js の weights。半角 1 文字が 1）で CELL_FLOOR までの中身は、1 行に収まる幅を必ず取る
 export const CELL_FLOOR = 6;
-export const CELL_UNIT = 9;   // 比の 1 を何 px と見積もるか（13px の数字 1 文字がおよそ 8.4px）
+export const CELL_UNIT = 8.5; // 比の 1 を何 px と見積もるか（セルの文字 12px の数字 1 文字がおよそ 7.8px。FONT.cell を変えたら直す）
 export const MINE_W = "70%";  // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
 export const REPLY_W = "75%"; // エージェントの返事の吹き出しの、いちばん広いときの幅
 // 角の丸み

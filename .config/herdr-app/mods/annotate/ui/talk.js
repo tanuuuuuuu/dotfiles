@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { weights } from "../split.js";
 import { widened, cellMin } from "../model.js";
-import { PROSE, FONT, CELL_PX, MINE_W, REPLY_W, RADIUS } from "../look.js";
+import { PROSE, FONT, CELL_PX, CELL_PY, MINE_W, REPLY_W, RADIUS } from "../look.js";
 import { card, box } from "./comment.js";
 
 // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
@@ -74,8 +74,8 @@ export function table(t, item, grid, marks, pending, on) {
       .when(r > 0, (e) => e.border_t(1).border_color(t.input))
       .children(weight.map((grow, c) => {
         const cell = row[c];
-        return div().flex_grow(grow).flex_basis(CELL_PX * 2).min_w(cellMin(grow)).px(CELL_PX).py(6)
-          .font_family(PROSE).text_size(FONT.body).text_color(t.foreground)
+        return div().flex_grow(grow).flex_basis(CELL_PX * 2).min_w(cellMin(grow)).px(CELL_PX).py(CELL_PY)
+          .font_family(PROSE).text_size(FONT.cell).text_color(t.foreground)
           .when(c > 0, (e) => e.border_l(1).border_color(t.input))
           .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(prose(t, item, cell.from, cell.to, marks, pending, on, true)));
       }))));
