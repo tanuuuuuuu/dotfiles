@@ -10,20 +10,21 @@
 // - プロジェクトの一覧・日付のフィールド名・絞り込みは ~/.config/herdr-timeline.json に書く
 //   （組織名が入るので、公開している dotfiles には置かない。書き方は config.example.json）。
 //   判定のしきい値（何日で「動きなし」か、など）も同じファイルの limits で変えられる。
+//   祝日ではない休み（年末年始など）は daysOff に書く: "12-29" は毎年その日、"2027-08-13" はその日だけ。
 // - 読むのは gh（本人のログイン）。前回の結果を覚えておいてすぐ出し、開くたびに裏で読み直す。
 //   右上のボタン（いつの時点のデータか＋更新の印）を押すと、その場で読み直す。
 // - 行を押すと、そのイシューを普段のブラウザで開く。日付はそこで直す。見るだけの画面。
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, settings, home, exec, focused, shared, readTextFile, checking } from "herdr";
-import { args, page, shape, scope, folderName, split, span, scale, bar, short, today, checks, tree, label } from "./data.js";
+import { args, page, shape, scope, folderName, split, span, scale, bar, period, today, checks, tree, label } from "./data.js";
 
 const CONFIG = () => `${home()}/.config/herdr-timeline.json`;
 const PROSE = "Hiragino Sans"; // 既定の UI 書体は日本語を持たない
 const PAD = 20, ROW = 26, GAP = 12;
 // 題名の欄の幅（全行で同じ。棒の左端をそろえる）。広い画面では題名を長く出し、狭い画面では棒の場所を残す
 const infoWidth = (inner) => Math.round(Math.min(560, Math.max(340, inner * 0.26)));
-const DATE_W = 104;  // 「12/1 – 12/19」の欄
+const DATE_W = 132;  // 「26/12/01 – 26/12/19」の欄
 const COL_MIN = 460; // 「注意」の一覧の、列の最小幅
 const LIST_MAX = 8;  // 「注意」の一覧の高さの上限（行数）。超えたら、その中でスクロールする
 const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]]; // 中身は data.js の span
@@ -59,6 +60,7 @@ export default class Timeline extends View {
     this.loading = new Set();
     this.problem = null;       // 設定が読めないとき
     this.limits = {};          // 判定のしきい値（設定の limits。無ければ data.js の既定）
+    this.daysOff = [];         // 祝日ではない休みの日（設定の daysOff）
     this.pick = "undated";     // 上に出している注意の種類
     this.only = null;          // 1 つに絞っているプロジェクトの名前（null は、出せるもの全部）
     this.spot = false;         // 下のタイムラインで、その種類に当たらない行を薄くするか。ボタンを押すと入り、同じボタンをもう一度押すと切れる
@@ -77,6 +79,7 @@ export default class Timeline extends View {
         if (text == null) throw new Error(`${CONFIG().replace(home(), "~")} がありません（書き方は mods/timeline/config.example.json）`);
         const config = JSON.parse(text);
         this.limits = config.limits ?? {};
+        this.daysOff = config.daysOff ?? [];
         this.projects = scope(config.projects ?? [], this.folder);
         if (!this.projects.length) throw new Error("設定にプロジェクトが 1 つもありません");
       } catch (e) {
@@ -215,7 +218,8 @@ export default class Timeline extends View {
     return this.option(t, id, on, pick, [div().font_family(PROSE).text_size(11.5).text_color(on ? t.foreground : t.muted).child(label)]);
   }
 
-  // 横軸の見出し。上の段に月の名前、下の段に日の数字（GitHub のロードマップと同じ形。中身は data.js の scale）。
+  // 横軸の見出し。上の段に年月、下の段に日の数字（GitHub のロードマップと同じ形。中身は data.js の scale）。
+  // 月の頭の線は見出しの中まで伸ばし、年月の文字の左に付ける。日の数字は後ろを塗って、線の上に載せる。
   // 今日は文字で書かず、数字の色と、見出しの下の線に載せた点（rows が描く）で示す。休みの日の数字は薄くする。
   // スクロールしても動かないよう、行の外に置く
   // 左には、行の列の見出し（タイトル・プロジェクト・期間）を、日の数字と同じ段に置く
@@ -230,20 +234,24 @@ export default class Timeline extends View {
           .when(many, (el) => el.child(head("プロジェクト").w(84).flex_none())))
         .child(h_flex().w(DATE_W).flex_none().justify_center().child(head("期間"))))
       .child(div().relative().w(chart).h(AXIS_H).flex_none().overflow_hidden()
-        .children(s.months.map((m) => div().absolute().left(m.x + 6).top(4).text_size(11).text_color(t.muted).font_family(PROSE).child(m.label)))
-        .children(s.days.map((d) => div().absolute().left(d.x - W / 2).top(23).w(W).flex().justify_center().text_size(11)
-          .text_color(d.today ? t.accent : d.off ? t.dim : t.muted).when(d.today, (el) => el.font_semibold()).child(d.label))));
+        .children(s.starts.map((x) => div().absolute().left(x).top(2).w(1).h(AXIS_H - 2).bg(t.border)))
+        .children(s.months.map((m) => div().absolute().left(m.x + 6).top(4).text_size(11).text_color(t.muted).child(m.label)))
+        .children(s.days.map((d) => div().absolute().left(d.x - W / 2).top(23).w(W).flex().justify_center()
+          .child(div().px(2).bg(t.popover).text_size(11).text_color(d.today ? t.accent : d.off ? t.dim : t.muted)
+            .when(d.today, (el) => el.font_semibold()).child(d.label)))));
   }
 
-  // 「12/1 – 12/19」。入っていない日付は「？」を目立つ色で出す。期限を過ぎていれば期限を赤くする。
+  // 「26/12/01 – 26/12/19」（data.js の period）。入っていない日付は「？」を目立つ色で出す。
+  // 期限を過ぎていれば期限を赤くする。
   // 自分の担当ではない親は日付を読んでいないので、空けておく
   dates(t, item, late) {
     const cell = h_flex().w(DATE_W).flex_none().gap(4).justify_end().text_size(11.5);
     if (item.outside) return cell;
+    const { start, end } = period(item);
     return cell
-      .child(div().text_color(item.start ? t.muted : t.ansi3).child(item.start ? short(item.start) : "？"))
+      .child(div().text_color(start ? t.muted : t.ansi3).child(start ?? "？"))
       .child(div().text_color(t.dim).child("–"))
-      .child(div().w(38).text_color(!item.end ? t.ansi3 : late ? t.ansi1 : t.foreground).child(item.end ? short(item.end) : "？"));
+      .child(div().w(58).text_color(!end ? t.ansi3 : late ? t.ansi1 : t.foreground).child(end ?? "？"));
   }
 
   // 横棒。進行中は青、まだのものは薄い灰色、期限を過ぎたものは赤。開始日が無いものは枠だけ
@@ -299,7 +307,7 @@ export default class Timeline extends View {
     const stamps = Object.values(this.at);
     const read = stamps.length ? new Date(Math.min(...stamps)) : null;
     const two = (n) => String(n).padStart(2, "0");
-    const when = read ? `${today(read)} ${two(read.getHours())}:${two(read.getMinutes())} 時点` : "読み込み中";
+    const when = read ? `${today(read).replaceAll("-", "/")} ${two(read.getHours())}:${two(read.getMinutes())} 時点` : "読み込み中";
     const BOX = 26, TEXT = 11;
     // 文字は印の箱（BOX）の中央にあるので、箱を少し上へずらして、文字の上の空きを右の空き（CORNER）にそろえる
     return h_flex().absolute().right(CORNER).top(CORNER - (BOX - TEXT) / 2).gap(4).items_center()
@@ -333,7 +341,7 @@ export default class Timeline extends View {
     this.infoW = infoWidth(inner);
     const chart = Math.max(120, inner - this.infoW - DATE_W - 12);
     const range = span(dated, today(), this.months);
-    const axis = scale(range, chart);
+    const axis = scale(range, chart, this.daysOff);
     const all = checks(items, today(), this.limits);
     const picked = all.find((c) => c.key === this.pick) ?? all[0];
     const cols = Math.max(1, Math.floor((inner + GAP * 2) / (COL_MIN + GAP * 2)));

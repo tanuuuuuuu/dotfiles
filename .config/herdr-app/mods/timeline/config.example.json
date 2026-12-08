@@ -1,5 +1,6 @@
 {
   "limits": { "staleDays": 14, "lagPoints": 20 },
+  "daysOff": ["12-29", "12-30", "12-31", "01-02", "01-03"],
   "projects": [
     {
       "name": "画面に出す名前",

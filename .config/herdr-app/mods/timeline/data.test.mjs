@@ -1,7 +1,7 @@
 // node --test data.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { day, short, today, shape, page, scope, folderName, split, span, scale, bar, args, checks, tree, label, holidays, offDays } from "./data.js";
+import { day, today, shape, page, scope, folderName, split, span, scale, bar, period, args, checks, tree, label, holidays, offDays } from "./data.js";
 
 const P = [
   { name: "A", owner: "org-a", number: 2, start: "開始", end: "完了", doing: ["進行中"], folders: ["客先 A"] },
@@ -11,8 +11,13 @@ const item = (over) => ({ id: "x", project: "A", title: "t", pr: false, start: n
 
 test("日付", () => {
   assert.equal(day("2026-12-09") - day("2026-12-08"), 1);
-  assert.equal(short("2027-01-05"), "1/5");
   assert.equal(today(new Date(2026, 11, 8, 23, 59)), "2026-12-08");
+});
+
+test("期間の文字は yy/mm/dd", () => {
+  assert.deepEqual(period(item({ start: "2026-07-01", end: "2027-06-30" })), { start: "26/07/01", end: "27/06/30" });
+  assert.deepEqual(period(item({ end: "2027-03-31" })), { start: null, end: "27/03/31" });
+  assert.deepEqual(period(item({})), { start: null, end: null });
 });
 
 test("出すプロジェクトは、開いたスペースのフォルダで決まる", () => {
@@ -94,8 +99,9 @@ test("横軸の見出し: 1 日が広いときは毎日の数字、線は週の�
   assert.deepEqual(s.days.filter((d) => d.today).map((d) => d.label), ["8"]);
   assert.deepEqual(s.days.filter((d) => d.off).slice(0, 3).map((d) => d.label), ["5", "6", "12"]);
   // 月の名前: 左端の 11 月は 1 日しか無く 12 月の名前と重なるので出さない
-  assert.deepEqual(s.months, [{ x: 40, label: "2026年12月" }, { x: 32 * 40, label: "2027年1月" }]);
-  assert.deepEqual(s.lines, [0, 280, 560, 840, 1120, 1400]);                 // 月曜ごと
+  assert.deepEqual(s.months, [{ x: 40, label: "2026/12" }, { x: 32 * 40, label: "2027/01" }]);
+  assert.deepEqual(s.lines, [0, 40, 280, 560, 840, 1120, 1280, 1400]);       // 月曜ごとと、月の頭（12/1・1/1）
+  assert.deepEqual(s.starts, [40, 1280]);                                    // 見出しまで伸ばすのは月の頭だけ
   assert.deepEqual(s.bands.slice(0, 2), [{ x: 200, width: 80 }, { x: 480, width: 80 }]); // 土日
   assert.deepEqual(s.bands[4], { x: 32 * 40, width: 120 });                  // 元日（金）と土日は 1 本
   assert.equal(s.today, 8 * 40 + 20);                                        // 今日の真ん中
@@ -107,14 +113,15 @@ test("横軸の見出し: 狭くなるにつれ、数字は毎週の月曜・隔
   assert.equal(weekly.step, 7);
   assert.deepEqual(weekly.days.slice(0, 4).map((d) => d.label), ["23", "30", "7", "14"]);
   // 左端の 11 月は 8 日ぶん（120px）あって名前が入るので、左端に出す
-  assert.deepEqual(weekly.months.map((m) => [m.label, m.x]), [["2026年11月", 0], ["2026年12月", 120], ["2027年1月", 585], ["2027年2月", 1050], ["2027年3月", 1470]]);
+  assert.deepEqual(weekly.months.map((m) => [m.label, m.x]), [["2026/11", 0], ["2026/12", 120], ["2027/01", 585], ["2027/02", 1050], ["2027/03", 1470]]);
+  assert.deepEqual(weekly.starts, weekly.lines);                             // 毎日の数字でなければ、線は月の頭だけ
   assert.deepEqual(weekly.lines.map(Math.round), [8 * 15, 39 * 15, 70 * 15, 98 * 15]); // 12/1・1/1・2/1・3/1
   assert.ok(weekly.bands.length > 0);
   const year = span([], "2026-12-08", "1y");        // 11/1 〜 12/31 の 426 日
   const sparse = scale(year, 426 * 3);              // 1 日 3px
   assert.equal(sparse.step, 14);
   assert.deepEqual(sparse.days.slice(0, 4).map((d) => d.label), ["2", "16", "30", "14"]); // 隔週の月曜
-  assert.equal(sparse.months[0].label, "2026年11月"); // 月の頭から始まるので、左端の月も出す
+  assert.equal(sparse.months[0].label, "2026/11"); // 月の頭から始まるので、左端の月も出す
   assert.deepEqual(sparse.bands, []);               // 細かすぎるので帯は出さない
 });
 
@@ -233,4 +240,9 @@ test("休みの日は、続いた日をまとめた帯にする", () => {
   const iso = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
   const bands = offDays({ from: day("2026-12-28"), to: day("2027-01-13") }).map((b) => `${iso(b.from)}〜${iso(b.to - 1)}`);
   assert.deepEqual(bands, ["2027-01-01〜2027-01-03", "2027-01-09〜2027-01-11"]); // 元日（金）＋土日、土日＋成人の日（月）
+  // 設定に書いた休み: "12-29" は毎年、"2027-01-05" はその日だけ。前後の休みとつながれば 1 本になる
+  const more = offDays({ from: day("2026-12-28"), to: day("2027-01-13") }, ["12-29", "12-30", "12-31", "2027-01-05"]).map((b) => `${iso(b.from)}〜${iso(b.to - 1)}`);
+  assert.deepEqual(more, ["2026-12-29〜2027-01-03", "2027-01-05〜2027-01-05", "2027-01-09〜2027-01-11"]);
+  assert.equal(offDays({ from: day("2027-12-27"), to: day("2027-12-31") }, ["12-29"]).length, 1);          // 翌年の 12/29 にも効く
+  assert.deepEqual(offDays({ from: day("2028-01-04"), to: day("2028-01-08") }, ["2027-01-05"]), []);        // 年つきの日付は、その年だけ
 });
