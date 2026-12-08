@@ -250,3 +250,20 @@ test("休みの日は、続いた日をまとめた帯にする", () => {
   assert.equal(offDays({ from: day("2027-12-27"), to: day("2027-12-31") }, ["12-29"]).length, 1);          // 翌年の 12/29 にも効く
   assert.deepEqual(offDays({ from: day("2028-01-04"), to: day("2028-01-08") }, ["2027-01-05"]), []);        // 年つきの日付は、その年だけ
 });
+
+test("親子の木: たたんだ行の下は出さず、隠した項目を数える", () => {
+  const mine = (id, over) => item({ id, issue: id, title: id, parents: [], ...over });
+  const items = [
+    mine("root", { end: "2027-06-30" }),
+    mine("kid", { end: "2026-12-11", parents: [{ issue: "root" }] }),
+    mine("grandkid", { parents: [{ issue: "kid" }, { issue: "root" }] }),
+    mine("alone", { end: "2027-01-10" }),
+  ];
+  const show = (rows) => rows.map((r) => `${"  ".repeat(r.depth)}${r.item.id}${r.kids ? (r.open ? " ▾" : ` ▸ +${r.hidden.length}`) : ""}`);
+  assert.deepEqual(show(tree(items)), ["root ▾", "  kid ▾", "    grandkid", "alone"]);
+  assert.deepEqual(show(tree(items, new Set(["kid"]))), ["root ▾", "  kid ▸ +1", "alone"]);
+  assert.deepEqual(show(tree(items, new Set(["root"]))), ["root ▸ +2", "alone"]);      // 孫まで数える
+  assert.deepEqual(tree(items, new Set(["root"]))[0].hidden.sort(), ["grandkid", "kid"]);
+  assert.deepEqual(show(tree(items, new Set(["root", "kid", "もう無いイシュー"]))), ["root ▸ +2", "alone"]);
+  assert.deepEqual(tree(items).filter((r) => r.kids).map((r) => r.key), ["root", "kid"]);   // 開閉できる行の名前
+});

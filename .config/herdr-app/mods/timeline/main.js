@@ -3,6 +3,8 @@
 // 下に開始〜期限の横棒を並べる。注意の種類を選ぶと、上にその項目と理由が出て、下では当たらない行が薄くなる
 // （開いた直後は薄くしない。同じボタンをもう一度押すと、薄くするのをやめる）。
 // 下は親子の並び: 親イシューの下に子を字下げする。期限の無いものも棒なしで出す。
+// 子を持つ行は、行頭の三角でたたんだり開いたりできる（たたんだ行は覚えておく）。
+// 列の見出し「タイトル」の左の三角は、全部まとめての開閉。
 //
 // - どのプロジェクトを出すかは、開いたときのスペースのフォルダで決まる（data.js の scope）。
 //   プロジェクトが名指ししているフォルダならそのプロジェクトだけ、それ以外（Private など）は全部。
@@ -29,8 +31,10 @@ const COL_MIN = 460; // 「注意」の一覧の、列の最小幅
 const LIST_MAX = 8;  // 「注意」の一覧の高さの上限（行数）。超えたら、その中でスクロールする
 const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]]; // 中身は data.js の span
 const STORE_RANGE = "timeline.months";
+const STORE_FOLDED = "timeline.folded"; // たたんだ行（イシューの ID の並び）
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
 const INDENT = 18;   // 子 1 段ぶんの字下げ
+const FOLD_W = 14, FOLD_GAP = 3; // 開閉の三角の場所の幅と、その右の印までのすき間
 // 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 緑 = 完了（閉じた親）/ 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
 // 紫はテーマに無いので、GitHub の紫を直に書く。ほかはテーマの色の名前で指す
 const TODAY = "#a371f7";
@@ -66,12 +70,15 @@ export default class Timeline extends View {
     this.daysOff = [];         // 祝日ではない休みの日（設定の daysOff）
     this.pick = "undated";     // 上に出している注意の種類
     this.only = null;          // 1 つに絞っているプロジェクトの名前（null は、出せるもの全部）
+    this.folded = new Set();   // たたんでいる行（tree の key）。何も覚えていなければ、全部開く
+    try { this.folded = new Set(JSON.parse(localStorage.getItem(STORE_FOLDED) ?? "[]")); } catch { /* 壊れていたら、全部開いた状態から */ }
     this.spot = false;         // 下のタイムラインで、その種類に当たらない行を薄くするか。ボタンを押すと入り、同じボタンをもう一度押すと切れる
     this.width = 0;
     this.infoW = 400;
     const saved = localStorage.getItem(STORE_RANGE);
     this.months = RANGES.some(([k]) => k === saved) ? saved : OLD_RANGES[saved] ?? "6m";
     if (checking()) {
+      this.folded = new Set(["I1"]); // たたんだ行の描き方も検査させる
       this.projects = SAMPLE.projects;
       for (const p of SAMPLE.projects) this.items[p.name] = SAMPLE.items.filter((i) => i.project === p.name);
       return;
@@ -135,6 +142,13 @@ export default class Timeline extends View {
     if (item.url) exec("open", [item.url]).catch(() => null);
   }
 
+  // たたんでいる行を入れ替えて、覚える
+  setFolded(keys, cx) {
+    this.folded = new Set(keys);
+    localStorage.setItem(STORE_FOLDED, JSON.stringify([...this.folded]));
+    cx.notify();
+  }
+
   setRange(months, cx) {
     this.months = months;
     localStorage.setItem(STORE_RANGE, months);
@@ -152,16 +166,47 @@ export default class Timeline extends View {
   // 題名の欄。印・題名・リポジトリと番号（複数のプロジェクトを出しているときは、その名前も）。
   // why は注意の一覧で添える理由（「47日動きなし」など）。depth は親子の並びでの字下げの段数。
   // つなぎの行（outside）は薄い文字にする。閉じた親は緑の印で分かるので文字は添えず、開いている担当外の親には「担当外」と添える
-  info(t, item, many, why, depth = 0) {
+  // row はタイムラインの行のときだけ渡す（tree の行に、warn = たたんだ中に注意の対象がある、を足したもの）。
+  // そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添える
+  info(t, item, many, why, row = null) {
+    const depth = row?.depth ?? 0;
     return h_flex().gap(8).items_center().min_w(0)
       .when(depth > 0, (el) => el.child(div().w(depth * INDENT - 8).flex_none()))
-      .child(this.mark(t, item))
+      .child(row ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(this.fold(t, row)).child(this.mark(t, item)) : this.mark(t, item))
       .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(item.outside ? t.muted : t.foreground).child(item.title))
+      .when(Boolean(row) && row.kids > 0 && !row.open, (el) => el.child(div().flex_none().text_size(11).text_color(row.warn ? t.ansi3 : t.dim).child(`+${row.hidden.length}`)))
       .when(Boolean(item.outside) && !item.closed, (el) => el.child(div().flex_none().font_family(PROSE).text_size(10.5).text_color(t.dim).child("担当外")))
       .when(Boolean(why), (el) => el.child(div().flex_none().font_family(PROSE).text_size(11).text_color(t.ansi3).child(why)))
       .when(item.pr, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child("PR")))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(item.ref))
       .when(many, (el) => el.child(div().flex_none().w(84).truncate().font_family(PROSE).text_size(11).text_color(t.muted).child(item.project)));
+  }
+
+  // 開閉の三角。子を持つ行だけ押せる（子の無い行は、場所だけ空けて印の位置をそろえる）。
+  // 押しても行のクリック（イシューを開く）にはしない
+  fold(t, row) {
+    const slot = div().w(FOLD_W).h(16).flex_none().flex().items_center().justify_center();
+    if (!row.kids) return slot;
+    return slot.id(`fold-${row.key}`).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.setFolded(row.open ? [...this.folded, row.key] : [...this.folded].filter((k) => k !== row.key), cx);
+      })
+      .child(svg(row.open ? "mods/timeline/fold-open.svg" : "mods/timeline/fold-closed.svg").size(11).text_color(t.muted));
+  }
+
+  // 見出しの三角: 全部まとめての開閉。各行の三角と同じ列に置く。
+  // 全部たたんであれば「▸」で、押すと全部開く。1 つでも開いていれば「▾」で、押すと全部たたむ。
+  // 開閉できる行が無ければ、場所だけ空ける
+  foldAll(t, parents) {
+    const slot = div().w(FOLD_W).h(16).flex_none().flex().items_center().justify_center();
+    if (!parents.length) return slot;
+    const allFolded = parents.every((k) => this.folded.has(k));
+    return slot.id("fold-all").rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+      .tooltip(allFolded ? "すべて開く" : "すべて閉じる")
+      .on_click((_e, cx) => this.setFolded(allFolded ? [] : parents, cx))
+      .child(svg(allFolded ? "mods/timeline/fold-closed.svg" : "mods/timeline/fold-open.svg").size(11).text_color(t.muted));
   }
 
   clickable(t, id, item, el) {
@@ -184,7 +229,7 @@ export default class Timeline extends View {
   }
 
   // タイムラインに表示する期間を選ぶ行。注意の一覧の下、タイムラインのすぐ上の右側（日付の見出しの上）に置く
-  period(t) {
+  toolbar(t) {
     return h_flex().h(30).flex_none().gap(10).items_center().justify_end()
       .child(div().flex_none().font_family(PROSE).text_size(12).font_semibold().text_color(t.muted).child("表示する期間"))
       .child(this.group(t, RANGES.map(([months, label]) =>
@@ -228,13 +273,14 @@ export default class Timeline extends View {
   // 今日は文字で書かず、数字の色と、見出しの下の線に載せた点（rows が描く）で示す。休みの日の数字は薄くする。
   // スクロールしても動かないよう、行の外に置く
   // 左には、行の列の見出し（タイトル・プロジェクト・期間）を、日の数字と同じ段に置く
-  axis(t, s, chart, many) {
+  // parents は開閉できる行の名前の並び（見出しの三角で、まとめて開閉するのに使う）
+  axis(t, s, chart, many, parents) {
     const W = 28; // 日の数字を入れる箱の幅（数字はその中央に置く）
     const head = (label) => div().font_family(PROSE).text_size(11).text_color(t.muted).child(label);
     return h_flex().h(AXIS_H).flex_none().border_b(1).border_color(t.input)
       .child(h_flex().w(this.infoW + DATE_W + 12).h(AXIS_H).flex_none().items_end().pb(5)
         .child(h_flex().w(this.infoW).flex_none().px(6).gap(8)
-          .child(div().w(8).flex_none())                 // 行の頭の印のぶん
+          .child(h_flex().flex_none().gap(FOLD_GAP).items_center().child(this.foldAll(t, parents)).child(div().w(8).flex_none())) // 行の頭の、開閉の三角と印のぶん
           .child(head("タイトル").flex_1().min_w(0))
           .when(many, (el) => el.child(head("プロジェクト").w(84).flex_none())))
         .child(h_flex().w(DATE_W).flex_none().justify_center().child(head("期間"))))
@@ -274,8 +320,8 @@ export default class Timeline extends View {
     return b.noStart ? el.border(1.5).border_color(color) : el.bg(color);
   }
 
-  // list: 描く行（{ item, depth }）。期限の無い項目と、開いているが自分の担当ではない親は、棒なしの行になる。
-  // focus: 選んだ注意の種類に当たる項目（その種類にタイムラインの行が 1 つも無ければ null で、どの行も薄くしない）
+  // list: 描く行（tree の行）。期限の無い項目と、開いているが自分の担当ではない親は、棒なしの行になる。
+  // focus: 選んだ注意の種類に当たる項目の id（薄くしないときは null）。たたんだ中に当たる項目がある行も、薄くしない
   rows(t, list, many, range, s, chart, focus) {
     const left = this.infoW + DATE_W + 12;
     // 背景（休みの日の帯、目盛りの線、今日の線と点）は、行と一緒にスクロールさせず、表示する場所いっぱいに敷く。
@@ -289,12 +335,14 @@ export default class Timeline extends View {
       // 今日の点。見出しの下の線に載せる（この箱の上にはみ出して描く）
       .child(div().absolute().left(left + s.today - 3.5).top(-4).w(7).h(7).rounded(4).bg(TODAY))
       .child(div().id("timeline-rows").size_full().overflow_y_scrollbar()
-        .child(v_flex().w_full().pb(8).children(list.map(({ item, depth }) => {
+        .child(v_flex().w_full().pb(8).children(list.map((row) => {
+          const item = row.item;
+          const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
           const late = Boolean(item.end) && !item.outside && bar(item, range, chart).late;
           const drawn = Boolean(item.end) && (!item.outside || item.closed); // 棒を描く行（自分の担当分と、閉じた親）
           return this.clickable(t, `row-${item.id}`, item, h_flex().h(ROW).items_center()
-            .when(Boolean(focus) && !focus.has(item.id), (el) => el.opacity(0.3))
-            .child(div().w(this.infoW).flex_none().px(6).child(this.info(t, item, many, null, depth)))
+            .when(Boolean(focus) && !focus.has(item.id) && !warn, (el) => el.opacity(0.3))
+            .child(div().w(this.infoW).flex_none().px(6).child(this.info(t, item, many, null, { ...row, warn })))
             .child(this.dates(t, item, late))
             .child(div().w(12).flex_none())
             .child(div().relative().w(chart).h(ROW).flex_none().overflow_hidden()
@@ -359,10 +407,11 @@ export default class Timeline extends View {
     const picked = all.find((c) => c.key === this.pick) ?? all[0];
     const cols = Math.max(1, Math.floor((inner + GAP * 2) / (COL_MIN + GAP * 2)));
     const listRows = Math.min(LIST_MAX, Math.max(1, ...all.map((c) => Math.ceil(c.hits.length / cols))));
-    const list = tree(items);
-    const shown = new Set(list.map((r) => r.item.id));
-    const hit = picked.hits.map((h) => h.item.id).filter((id) => shown.has(id));
-    const focus = this.spot && hit.length ? new Set(hit) : null;
+    const list = tree(items, this.folded);
+    const parents = tree(items).filter((r) => r.kids > 0).map((r) => r.key); // 開閉できる行（たたむ前の木から数える）
+    // 注意のボタンを押している間は、当たらない行を薄くする。当たる項目が木の中に 1 つも無ければ、薄くしない
+    const hit = new Set(picked.hits.map((h) => h.item.id));
+    const focus = this.spot && list.some((r) => hit.has(r.item.id) || r.hidden.some((id) => hit.has(id))) ? hit : null;
     const failed = this.projects.filter((p) => this.errors[p.name]);
     const waiting = this.projects.some((p) => !this.items[p.name] && this.loading.has(p.name));
 
@@ -375,10 +424,10 @@ export default class Timeline extends View {
       .when(!waiting || items.length > 0, (el) => el
         .child(this.chips(t, all, picked))
         .child(this.listing(t, picked, many, cols, listRows))
-        .child(this.period(t))
+        .child(this.toolbar(t))
         // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
         .child(v_flex().flex_1().min_h(0)
-          .child(this.axis(t, axis, chart, many))
+          .child(this.axis(t, axis, chart, many, parents))
           .child(this.rows(t, list, many, range, axis, chart, focus))));
   }
 }
