@@ -31,6 +31,9 @@ const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "
 const STORE_RANGE = "timeline.months";
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
 const INDENT = 18;   // 子 1 段ぶんの字下げ
+// 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
+// 紫はテーマに無いので、GitHub の紫を直に書く。ほかはテーマの色の名前で指す
+const TODAY = "#a371f7";
 const CORNER = 16;   // 右上の角に置く更新の表示の、上と右の空き
 const AXIS_H = 42;   // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
 const cacheKey = (p) => `timeline.items:${p.owner}/${p.number}`;
@@ -138,10 +141,10 @@ export default class Timeline extends View {
     cx.notify();
   }
 
-  // 状態の印: 進行中は塗った丸、それ以外は輪
+  // 状態の印: 進行中は青く塗った丸、それ以外は灰色の輪
   mark(t, item) {
     const dot = div().w(8).h(8).rounded(4).flex_none();
-    return item.doing ? dot.bg(t.working) : dot.border(1.5).border_color(t.dim);
+    return item.doing ? dot.bg(t.ansi4) : dot.border(1.5).border_color(t.dim);
   }
 
   // 題名の欄。印・題名・リポジトリと番号（複数のプロジェクトを出しているときは、その名前も）。
@@ -237,7 +240,7 @@ export default class Timeline extends View {
         .children(s.starts.map((x) => div().absolute().left(x).top(2).w(1).h(AXIS_H - 2).bg(t.border)))
         .children(s.months.map((m) => div().absolute().left(m.x + 6).top(4).text_size(11).text_color(t.muted).child(m.label)))
         .children(s.days.map((d) => div().absolute().left(d.x - W / 2).top(23).w(W).flex().justify_center()
-          .child(div().px(2).bg(t.popover).text_size(11).text_color(d.today ? t.accent : d.off ? t.dim : t.muted)
+          .child(div().px(2).bg(t.popover).text_size(11).text_color(d.today ? TODAY : d.off ? t.dim : t.muted)
             .when(d.today, (el) => el.font_semibold()).child(d.label)))));
   }
 
@@ -254,10 +257,10 @@ export default class Timeline extends View {
       .child(div().w(58).text_color(!end ? t.ansi3 : late ? t.ansi1 : t.foreground).child(end ?? "？"));
   }
 
-  // 横棒。進行中は青、まだのものは薄い灰色、期限を過ぎたものは赤。開始日が無いものは枠だけ
+  // 横棒。進行中は青、まだ始めていないものは薄い灰色、期限を過ぎたものは赤。開始日が無いものは枠だけ
   stripe(t, item, range, chart) {
     const b = bar(item, range, chart);
-    const color = b.late ? t.ansi1 : item.doing ? t.working : t.muted + "80";
+    const color = b.late ? t.ansi1 : item.doing ? t.ansi4 : t.muted + "80";
     const el = div().absolute().left(b.left).top(7).w(b.width).h(ROW - 14).rounded(3);
     return b.noStart ? el.border(1.5).border_color(color) : el.bg(color);
   }
@@ -271,11 +274,11 @@ export default class Timeline extends View {
     const back = div().absolute().left(left).top(0).w(chart).h_full()
       .children(s.bands.map((b) => div().absolute().left(b.x).top(0).w(b.width).h_full().bg(t.muted + "1a")))
       .children(s.lines.map((x) => div().absolute().left(x).top(0).w(1).h_full().bg(t.border)))
-      .child(div().absolute().left(s.today - 0.75).top(0).w(1.5).h_full().bg(t.accent));
+      .child(div().absolute().left(s.today - 0.75).top(0).w(1.5).h_full().bg(TODAY));
     return div().relative().flex_1().min_h(0)
       .child(back)
       // 今日の点。見出しの下の線に載せる（この箱の上にはみ出して描く）
-      .child(div().absolute().left(left + s.today - 3.5).top(-4).w(7).h(7).rounded(4).bg(t.accent))
+      .child(div().absolute().left(left + s.today - 3.5).top(-4).w(7).h(7).rounded(4).bg(TODAY))
       .child(div().id("timeline-rows").size_full().overflow_y_scrollbar()
         .child(v_flex().w_full().pb(8).children(list.map(({ item, depth }) => {
           const late = Boolean(item.end) && bar(item, range, chart).late;
