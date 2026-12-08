@@ -26,8 +26,9 @@ export const today = (now = new Date()) =>
 // （進捗率のフィールドが無いプロジェクトは空の名前を渡す。答えは null になる）。
 // 子イシューの更新日も読む: 親のイシュー自体は動いていなくても、子が動いていれば「動きなし」ではないため。
 // 親は 3 つ上まで読む（実際の深さは最大 4 階層だった。それより上があっても、読んだところを根として出すだけ）。
+// 親については、同じプロジェクトでの日付も読む（閉じた親を、期間つきで出すため）。
 export const QUERY = `query($o:String!,$n:Int!,$q:String!,$s:String!,$e:String!,$p:String!,$after:String){
-  repositoryOwner(login:$o){ ... on ProjectV2Owner{ projectV2(number:$n){
+  repositoryOwner(login:$o){ ... on ProjectV2Owner{ projectV2(number:$n){ id
     items(first:100, after:$after, query:$q){ pageInfo{ hasNextPage endCursor } nodes{ id updatedAt
       status: fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } }
       start: fieldValueByName(name:$s){ ... on ProjectV2ItemFieldDateValue{ date } }
@@ -41,7 +42,10 @@ export const QUERY = `query($o:String!,$n:Int!,$q:String!,$s:String!,$e:String!,
           blockedBy(first:10){ nodes{ number title state repository{ name } } } }
         ... on PullRequest{ id number title url updatedAt repository{ name } }
         ... on DraftIssue{ title updatedAt } } } } } } } }
-fragment P on Issue{ id number title url state repository{ name } }`;
+fragment P on Issue{ id number title url state repository{ name }
+  projectItems(first:10){ nodes{ project{ id }
+    start: fieldValueByName(name:$s){ ... on ProjectV2ItemFieldDateValue{ date } }
+    end: fieldValueByName(name:$e){ ... on ProjectV2ItemFieldDateValue{ date } } } } }`;
 
 // gh に渡す引数。after は 2 ページ目以降の続きの位置
 export function args(project, after) {
@@ -50,16 +54,17 @@ export function args(project, after) {
     ...(after ? ["-f", `after=${after}`] : [])];
 }
 
-// 答えの 1 ページ分。プロジェクトが見つからない（番号ちがい・権限なし）ときは理由を投げる
+// 答えの 1 ページ分。project はプロジェクトの ID（親イシューの日付を、同じプロジェクトのものから拾うのに使う）。
+// プロジェクトが見つからない（番号ちがい・権限なし）ときは理由を投げる
 export function page(json) {
   const items = json?.data?.repositoryOwner?.projectV2?.items;
   if (!items) throw new Error(json?.errors?.[0]?.message ?? "プロジェクトが見つかりません");
-  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null };
+  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null, project: json.data.repositoryOwner.projectV2.id ?? null };
 }
 
 const refOf = (c) => (c.number ? `${c.repository?.name ?? ""}#${c.number}` : "下書き");
 
-export function shape(project, node) {
+export function shape(project, node, projectId = null) {
   const c = node.content ?? {};
   const status = node.status?.name ?? null;
   const sub = c.subIssuesSummary?.total ? { total: c.subIssuesSummary.total, done: c.subIssuesSummary.completed } : null;
@@ -70,7 +75,11 @@ export function shape(project, node) {
   // 最後に動いた日: イシュー本体・プロジェクトの項目（日付や Status の変更）・子イシューのうち、いちばん新しいもの
   // 親をたどった並び（近い順）。自分の担当でない親も入る
   const parents = [];
-  for (let up = c.parent; up; up = up.parent) parents.push({ issue: up.id, title: up.title, ref: refOf(up), url: up.url, closed: up.state === "CLOSED" });
+  for (let up = c.parent; up; up = up.parent) {
+    const on = (up.projectItems?.nodes ?? []).find((x) => x.project?.id === projectId); // 同じプロジェクトでの、その親の項目
+    parents.push({ issue: up.id, title: up.title, ref: refOf(up), url: up.url, closed: up.state === "CLOSED",
+      start: on?.start?.date ?? null, end: on?.end?.date ?? null });
+  }
   const stamps = [c.updatedAt, node.updatedAt, ...(c.subIssues?.nodes ?? []).map((k) => k.updatedAt)].filter(Boolean).sort();
   return {
     id: node.id, project: project.name,
@@ -221,7 +230,8 @@ export function checks(items, now, limits = {}) {
 }
 
 // 親子の木を、上から描く順の行にする: [{ item, depth }]。
-//   - 親が自分の担当分にあればその下へ。無ければ、その親を「つなぎの行」（outside: true。日付は持たない）として入れる
+//   - 親が自分の担当分にあればその下へ。無ければ、その親を「つなぎの行」（outside: true）として入れる。
+//     つなぎの行は、閉じた親（closed）と、開いているが自分の担当ではない親。プロジェクトでの日付があれば持たせる
 //   - 兄弟の順は「その枝でいちばん早い期限」の早い順（期限の近い仕事を含む枝が上に来る）。期限が 1 つも無い枝は最後
 export function tree(items) {
   const mine = new Map(items.filter((i) => i.issue).map((i) => [i.issue, i]));
@@ -231,13 +241,14 @@ export function tree(items) {
     let below = get(item.issue ?? item.id, () => item);
     for (const p of item.parents ?? []) {
       const above = get(p.issue, () => mine.get(p.issue)
-        ?? { id: `outside:${p.issue}`, outside: true, project: item.project, title: p.title, ref: p.ref, url: p.url, closed: p.closed, start: null, end: null });
+        ?? { id: `outside:${p.issue}`, outside: true, project: item.project, title: p.title, ref: p.ref, url: p.url, closed: p.closed, start: p.start ?? null, end: p.end ?? null });
       if (!above.kids.includes(below)) above.kids.push(below);
       below.child = true;
       below = above;
     }
   }
-  const soonest = (n) => (n.key ??= [n.item.end ?? "9999", ...n.kids.map(soonest)].sort()[0]);
+  // つなぎの行そのものの期限は順番に使わない（閉じた親の古い期限で、枝が上に来てしまうため）
+  const soonest = (n) => (n.key ??= [(!n.item.outside && n.item.end) || "9999", ...n.kids.map(soonest)].sort()[0]);
   const order = (list) => list.sort((a, b) => soonest(a).localeCompare(soonest(b)) || a.item.title.localeCompare(b.item.title));
   const out = [];
   const walk = (list, depth) => { for (const n of order(list)) { out.push({ item: n.item, depth }); walk(n.kids, depth + 1); } };

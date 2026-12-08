@@ -53,9 +53,9 @@ test("答えを 1 件の形に直す", () => {
 });
 
 test("答えのページ: 続きの位置と、見つからないとき", () => {
-  const json = (more) => ({ data: { repositoryOwner: { projectV2: { items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
-  assert.deepEqual(page(json(true)), { nodes: [1], next: "c" });
-  assert.deepEqual(page(json(false)), { nodes: [1], next: null });
+  const json = (more) => ({ data: { repositoryOwner: { projectV2: { id: "PJ", items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
+  assert.deepEqual(page(json(true)), { nodes: [1], next: "c", project: "PJ" });
+  assert.deepEqual(page(json(false)), { nodes: [1], next: null, project: "PJ" });
   assert.throws(() => page({ data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "権限がありません" }] }), /権限がありません/);
 });
 
@@ -188,17 +188,20 @@ test("注意の判定", () => {
 });
 
 test("親をたどった並びを、近い順に持つ", () => {
-  const up = (n, parent) => ({ id: `I${n}`, number: n, title: `親${n}`, url: `u${n}`, state: n === 2 ? "CLOSED" : "OPEN", repository: { name: "r" }, parent });
+  // 親 2 は閉じていて、2 つのプロジェクトに入っている。日付は、いま読んでいるプロジェクト（PJ）のものを拾う
+  const on = (project, start, end) => ({ project: { id: project }, start: { date: start }, end: { date: end } });
+  const up = (n, parent) => ({ id: `I${n}`, number: n, title: `親${n}`, url: `u${n}`, state: n === 2 ? "CLOSED" : "OPEN", repository: { name: "r" }, parent,
+    projectItems: { nodes: n === 2 ? [on("ほかのプロジェクト", "2026-01-01", "2026-01-31"), on("PJ", "2026-10-22", "2026-10-31")] : [] } });
   const got = shape(P[0], { id: "x", status: null, start: null, end: null,
-    content: { __typename: "Issue", id: "I9", number: 9, title: "子", repository: { name: "r" }, parent: up(2, up(1, null)) } });
+    content: { __typename: "Issue", id: "I9", number: 9, title: "子", repository: { name: "r" }, parent: up(2, up(1, null)) } }, "PJ");
   assert.equal(got.issue, "I9");
   assert.deepEqual(got.parents, [
-    { issue: "I2", title: "親2", ref: "r#2", url: "u2", closed: true },
-    { issue: "I1", title: "親1", ref: "r#1", url: "u1", closed: false }]);
+    { issue: "I2", title: "親2", ref: "r#2", url: "u2", closed: true, start: "2026-10-22", end: "2026-10-31" },
+    { issue: "I1", title: "親1", ref: "r#1", url: "u1", closed: false, start: null, end: null }]);
 });
 
 test("親子の木: 字下げの深さ、つなぎの行、期限の近い枝が上", () => {
-  const up = (issue) => ({ issue, title: `担当外 ${issue}`, ref: `r#${issue}`, url: null, closed: false });
+  const up = (issue) => ({ issue, title: `担当外 ${issue}`, ref: `r#${issue}`, url: null, closed: issue === "top", start: issue === "top" ? "2026-01-01" : null, end: issue === "top" ? "2026-01-31" : null });
   const mine = (id, over) => item({ id, issue: id, title: id, parents: [], ...over });
   const rows = tree([
     mine("root-late", { end: "2027-06-30" }),
@@ -224,7 +227,8 @@ test("親子の木: 字下げの深さ、つなぎの行、期限の近い枝が
     "draft",
   ]);
   const top = rows.find((r) => r.item.id === "outside:top").item;
-  assert.deepEqual([top.outside, top.title, top.ref, top.end, top.project], [true, "担当外 top", "r#top", null, "A"]);
+  // 閉じた親は期間を持つ。ただし、その古い期限で枝が上に来ることはない（並びは上のとおり）
+  assert.deepEqual([top.outside, top.closed, top.title, top.ref, top.start, top.end, top.project], [true, true, "担当外 top", "r#top", "2026-01-01", "2026-01-31", "A"]);
 });
 
 test("日本の祝日（公開されている一覧と 2025〜2027 年で一致することを確かめた値）", () => {

@@ -31,7 +31,7 @@ const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "
 const STORE_RANGE = "timeline.months";
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
 const INDENT = 18;   // 子 1 段ぶんの字下げ
-// 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
+// 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 緑 = 完了（閉じた親）/ 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
 // 紫はテーマに無いので、GitHub の紫を直に書く。ほかはテーマの色の名前で指す
 const TODAY = "#a371f7";
 const CORNER = 16;   // 右上の角に置く更新の表示の、上と右の空き
@@ -115,8 +115,8 @@ export default class Timeline extends View {
       for (let after = null, guard = 0; guard < 20; guard++) {
         const r = await exec("gh", args(p, after), { timeout: 20000 });
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `gh が失敗しました（${r.code}）`);
-        const { nodes, next } = page(JSON.parse(r.stdout));
-        items.push(...nodes.map((n) => shape(p, n)));
+        const { nodes, next, project } = page(JSON.parse(r.stdout));
+        items.push(...nodes.map((n) => shape(p, n, project)));
         if (!next) break;
         after = next;
       }
@@ -141,21 +141,23 @@ export default class Timeline extends View {
     cx.notify();
   }
 
-  // 状態の印: 進行中は青く塗った丸、それ以外は灰色の輪
+  // 状態の印: 進行中は青く塗った丸、閉じた親は緑に塗った丸、それ以外は灰色の輪。
+  // 開いているが自分の担当ではない親には、印を出さない（場所だけ空ける）
   mark(t, item) {
     const dot = div().w(8).h(8).rounded(4).flex_none();
+    if (item.outside) return item.closed ? dot.bg(t.ansi2) : dot;
     return item.doing ? dot.bg(t.ansi4) : dot.border(1.5).border_color(t.dim);
   }
 
   // 題名の欄。印・題名・リポジトリと番号（複数のプロジェクトを出しているときは、その名前も）。
   // why は注意の一覧で添える理由（「47日動きなし」など）。depth は親子の並びでの字下げの段数。
-  // 自分の担当ではない親（outside）は、印を出さず薄い文字にして「担当外」（閉じていれば「完了済み」）と添える
+  // つなぎの行（outside）は薄い文字にする。閉じた親は緑の印で分かるので文字は添えず、開いている担当外の親には「担当外」と添える
   info(t, item, many, why, depth = 0) {
     return h_flex().gap(8).items_center().min_w(0)
       .when(depth > 0, (el) => el.child(div().w(depth * INDENT - 8).flex_none()))
-      .child(item.outside ? div().w(8).flex_none() : this.mark(t, item))
+      .child(this.mark(t, item))
       .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(item.outside ? t.muted : t.foreground).child(item.title))
-      .when(Boolean(item.outside), (el) => el.child(div().flex_none().font_family(PROSE).text_size(10.5).text_color(t.dim).child(item.closed ? "完了済み" : "担当外")))
+      .when(Boolean(item.outside) && !item.closed, (el) => el.child(div().flex_none().font_family(PROSE).text_size(10.5).text_color(t.dim).child("担当外")))
       .when(Boolean(why), (el) => el.child(div().flex_none().font_family(PROSE).text_size(11).text_color(t.ansi3).child(why)))
       .when(item.pr, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child("PR")))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(item.ref))
@@ -246,26 +248,33 @@ export default class Timeline extends View {
 
   // 「26/12/01 – 26/12/19」（data.js の period）。入っていない日付は「？」を目立つ色で出す。
   // 期限を過ぎていれば期限を赤くする。
-  // 自分の担当ではない親は日付を読んでいないので、空けておく
+  // 閉じた親は、入っている日付をそのまま出す（入れ忘れや期限切れとしては扱わない）。
+  // 開いているが自分の担当ではない親は、空けておく
   dates(t, item, late) {
     const cell = h_flex().w(DATE_W).flex_none().gap(4).justify_end().text_size(11.5);
-    if (item.outside) return cell;
     const { start, end } = period(item);
+    if (item.outside) {
+      if (!item.closed || (!start && !end)) return cell;
+      return cell
+        .child(div().text_color(t.muted).child(start ?? ""))
+        .child(div().text_color(t.dim).child("–"))
+        .child(div().w(58).text_color(t.ansi2).child(end ?? "")); // 終わりの日は緑（期限切れの赤と同じく、状態を色で示す）
+    }
     return cell
       .child(div().text_color(start ? t.muted : t.ansi3).child(start ?? "？"))
       .child(div().text_color(t.dim).child("–"))
       .child(div().w(58).text_color(!end ? t.ansi3 : late ? t.ansi1 : t.foreground).child(end ?? "？"));
   }
 
-  // 横棒。進行中は青、まだ始めていないものは薄い灰色、期限を過ぎたものは赤。開始日が無いものは枠だけ
+  // 横棒。進行中は青、まだ始めていないものは灰色、期限を過ぎたものは赤、閉じた親は緑。開始日が無いものは枠だけ
   stripe(t, item, range, chart) {
     const b = bar(item, range, chart);
-    const color = b.late ? t.ansi1 : item.doing ? t.ansi4 : t.muted + "b3";
+    const color = item.closed ? t.ansi2 : b.late ? t.ansi1 : item.doing ? t.ansi4 : t.muted + "b3";
     const el = div().absolute().left(b.left).top(7).w(b.width).h(ROW - 14).rounded(3);
     return b.noStart ? el.border(1.5).border_color(color) : el.bg(color);
   }
 
-  // list: 描く行（{ item, depth }）。期限の無い項目と、自分の担当ではない親は、棒なしの行になる。
+  // list: 描く行（{ item, depth }）。期限の無い項目と、開いているが自分の担当ではない親は、棒なしの行になる。
   // focus: 選んだ注意の種類に当たる項目（その種類にタイムラインの行が 1 つも無ければ null で、どの行も薄くしない）
   rows(t, list, many, range, s, chart, focus) {
     const left = this.infoW + DATE_W + 12;
@@ -281,14 +290,15 @@ export default class Timeline extends View {
       .child(div().absolute().left(left + s.today - 3.5).top(-4).w(7).h(7).rounded(4).bg(TODAY))
       .child(div().id("timeline-rows").size_full().overflow_y_scrollbar()
         .child(v_flex().w_full().pb(8).children(list.map(({ item, depth }) => {
-          const late = Boolean(item.end) && bar(item, range, chart).late;
+          const late = Boolean(item.end) && !item.outside && bar(item, range, chart).late;
+          const drawn = Boolean(item.end) && (!item.outside || item.closed); // 棒を描く行（自分の担当分と、閉じた親）
           return this.clickable(t, `row-${item.id}`, item, h_flex().h(ROW).items_center()
             .when(Boolean(focus) && !focus.has(item.id), (el) => el.opacity(0.3))
             .child(div().w(this.infoW).flex_none().px(6).child(this.info(t, item, many, null, depth)))
             .child(this.dates(t, item, late))
             .child(div().w(12).flex_none())
             .child(div().relative().w(chart).h(ROW).flex_none().overflow_hidden()
-              .when(Boolean(item.end), (el) => el.child(this.stripe(t, item, range, chart)))));
+              .when(drawn, (el) => el.child(this.stripe(t, item, range, chart)))));
         }))));
   }
 
