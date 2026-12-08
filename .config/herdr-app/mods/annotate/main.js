@@ -33,6 +33,11 @@ const BOX_W = 560;      // 確定したコメントの札の幅（入力欄は�
 const THUMB = 64;       // 付けた画像の表示の大きさ
 // 画像の置き場の高さ。全体へのコメントの欄では、付けた画像もこの大きさにする（画像を付けても欄の高さが変わらないよう、そろえる）
 const DROP_H = 40;
+const CELL_PX = 10;     // 表のセルの左右の余白
+// 表の短い中身（数字や単語）を折り返さないための、列の幅の下限。
+// 列の幅の比（split.js の weights。半角 1 文字が 1）で CELL_FLOOR までの中身は、1 行に収まる幅を必ず取る
+const CELL_FLOOR = 6;
+const CELL_UNIT = 9;    // 比の 1 を何 px と見積もるか（13px の数字 1 文字がおよそ 8.4px）
 const SEND_W = 140;     // 「まとめて送信」ボタンの幅
 const MINE_W = "70%";   // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
 const REPLY_W = "75%";  // エージェントの返事の吹き出しの、いちばん広いときの幅
@@ -463,7 +468,10 @@ export default class Annotate extends View {
   // 表。文章の部品が描く表は行が暗い色で塗られ、入力欄と見分けにくいので、自前で描く。
   // 行は塗らず、線で区切る。見出しの行だけ薄く色を付ける。
   // セルの中身は 1 つずつ選べる文章として描くので、表の中の文字にもコメントを付けられる。
-  // 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける。
+  // 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける。分けるのは、セルの左右の余白を除いた残りの幅
+  // （余白ごと分けると、短い列は余白だけで幅を使い切り、「880」のような短い中身まで折り返してしまう）。
+  // 加えて、列ごとに幅の下限を決める（CELL_FLOOR）。長い列がいくつあっても、短い列の中身は折り返さない。
+  // 下限の合計が表の幅を超えるほど列が多い表（10 列以上）では、右の端が切れる
   // 線の色は input。吹き出しの地の色の上では、border の色だと沈んで見えないため
   table(t, item, table, marks, pending) {
     const weight = weights(item.text, table.rows);
@@ -473,7 +481,7 @@ export default class Annotate extends View {
         .when(r > 0, (e) => e.border_t(1).border_color(t.input))
         .children(weight.map((grow, c) => {
           const cell = row[c];
-          return div().flex_grow(grow).flex_basis(0).min_w(0).px(10).py(6)
+          return div().flex_grow(grow).flex_basis(CELL_PX * 2).min_w(CELL_PX * 2 + 1 + Math.min(grow, CELL_FLOOR) * CELL_UNIT).px(CELL_PX).py(6)
             .font_family(PROSE).text_size(13).text_color(t.foreground)
             .when(c > 0, (e) => e.border_l(1).border_color(t.input))
             .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(this.prose(t, item, cell.from, cell.to, marks, pending, true)));

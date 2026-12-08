@@ -108,10 +108,12 @@ export function tables(text) {
 }
 
 // 表の列の幅の比。列ごとに、いちばん長いセルの長さ（全角は 2 と数える）。
-// 短い列がつぶれず、長い列がほかを押しのけないよう、下限と上限を設ける
+// 短い列がつぶれず、長い列がほかを押しのけないよう、下限と上限を設ける。
+// リンク [文字](URL) は、画面に出る文字だけを数える（URL まで数えると、その列だけが広がり、ほかの列がつぶれる）
 const COLUMN_MIN = 4, COLUMN_MAX = 48;
+const LINK = /\[([^\]]*)\]\([^)]*\)/g;
 export function weights(text, rows) {
-  const wide = (cell) => (cell ? [...text.slice(cell.from, cell.to)].reduce((n, ch) => n + (/[^\x00-\xff]/.test(ch) ? 2 : 1), 0) : 0);
+  const wide = (cell) => (cell ? [...text.slice(cell.from, cell.to).replace(LINK, "$1")].reduce((n, ch) => n + (/[^\x00-\xff]/.test(ch) ? 2 : 1), 0) : 0);
   const columns = Math.max(...rows.map((row) => row.length));
   return Array.from({ length: columns }, (_, c) => Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, ...rows.map((row) => wide(row[c])))));
 }

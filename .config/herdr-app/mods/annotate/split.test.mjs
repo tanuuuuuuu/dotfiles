@@ -121,3 +121,8 @@ test("文章を、表とそれ以外に分ける。つなげると元に戻る",
 test("表の列の幅の比は、中身の長さ（全角は 2）に下限を設けたもの", () => {
   assert.deepEqual(weights(DOC, tables(DOC)[0].rows), [4, 17, 12]);
 });
+
+test("表の列の幅の比は、リンクの URL を数えない（画面に出る文字だけ）", () => {
+  const doc = "| 案 | 幅 |\n|---|---|\n| [A 現状](https://example.com/a/very/long/path#artboard-Main) | 880 |\n";
+  assert.deepEqual(weights(doc, tables(doc)[0].rows), [6, 4]);
+});
