@@ -23,13 +23,14 @@ export function mark(t, state) {
 // why は注意の一覧で添える理由（「47日動きなし」など）。depth は親子の並びでの字下げの段数。
 // つなぎの行（outside）は薄い文字にする。閉じた親は緑の印で分かるので文字は添えず、開いている担当外の親には「担当外」と添える
 // row はタイムラインの行のときだけ渡す（model.js の plan の行。warn = たたんだ中に注意の対象がある）。
-// そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添える
+// そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添える。
+// ただし、子を持つ行が 1 つも無い一覧（row.nested が偽）では、三角の場所を取らない
 export function info(view, t, item, state, many, why, row = null) {
   const c = colors(t);
   const depth = row?.depth ?? 0;
   return h_flex().gap(INFO_GAP).items_center().min_w(0)
     .when(depth > 0, (el) => el.child(div().w(depth * INDENT - INFO_GAP).flex_none()))
-    .child(row ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(fold(view, t, row)).child(mark(t, state)) : mark(t, state))
+    .child(row?.nested ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(fold(view, t, row)).child(mark(t, state)) : mark(t, state))
     .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(state.outside ? t.muted : t.foreground).child(item.title))
     .when(Boolean(row) && row.kids > 0 && !row.open, (el) => el.child(div().flex_none().text_size(FONT.small).text_color(row.warn ? c.warn : t.dim).child(`+${row.hidden.length}`)))
     .when(state.kind === "outside", (el) => el.child(div().flex_none().font_family(PROSE).text_size(FONT.tiny).text_color(t.dim).child("担当外")))
@@ -81,7 +82,9 @@ export function axis(view, t, p) {
   return h_flex().h(AXIS_H).flex_none().border_b(1).border_color(t.input)
     .child(h_flex().w(box.left).h(AXIS_H).flex_none().items_end().pb(5)
       .child(h_flex().w(box.info).flex_none().px(INFO_PAD).gap(INFO_GAP)
-        .child(h_flex().flex_none().gap(FOLD_GAP).items_center().child(foldAll(view, t, p.parents, p.allFolded)).child(div().w(MARK).flex_none())) // 行の頭の、開閉の三角と印のぶん
+        .child(p.nested // 行の頭の、開閉の三角と印のぶん（子を持つ行が 1 つも無ければ、印のぶんだけ）
+          ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(foldAll(view, t, p.parents, p.allFolded)).child(div().w(MARK).flex_none())
+          : div().w(MARK).flex_none())
         .child(head("タイトル").flex_1().min_w(0))
         .when(p.many, (el) => el.child(head("プロジェクト").w(PROJECT_W).flex_none())))
       .child(h_flex().w(DATE_W).flex_none().justify_center().child(head("期間"))))

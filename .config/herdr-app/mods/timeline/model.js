@@ -76,19 +76,21 @@ export function plan(s, now) {
   const listRows = Math.min(LIST_MAX, Math.max(1, ...all.map((c) => Math.ceil(c.hits.length / box.cols))));
   const list = tree(items, s.folded);
   const parents = tree(items).filter((r) => r.kids > 0).map((r) => r.key); // 開閉できる行（たたむ前の木から数える）
+  // 子を持つ行が 1 つでもあるか。1 つも無いときは、行の頭の開閉の三角の場所を取らない（全部の行が左に浮いて見えるため）
+  const nested = parents.length > 0;
   const focus = spotlight(list, picked.hits, s.spot);
-  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）を足したもの。
+  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested を足したもの。
   // たたんだ中に当たる項目がある行も、薄くしない
   const rows = list.map((row) => {
     const state = stateOf(row.item, now);
     const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    return { ...row, state, warn, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+    return { ...row, state, warn, nested, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {
     items, many, box, range, axis: scale(range, box.chart, s.daysOff),
     all, picked, columns, listRows,
-    rows, parents, allFolded: parents.every((k) => s.folded.has(k)),
+    rows, parents, nested, allFolded: parents.every((k) => s.folded.has(k)),
     failed: s.projects.filter((p) => s.errors[p.name]).map((p) => ({ name: p.name, error: s.errors[p.name] })),
     blank: waiting && !items.length, // まだ何も無く、読んでいる最中（「読み込み中」だけを出す）
   };

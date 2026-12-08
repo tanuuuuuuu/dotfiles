@@ -78,4 +78,10 @@ test("組み立てに使う値: たたんだ中に当たる行は薄くせず、
   assert.equal(p.rows[0].bar.noStart, true);
   // 1 つに絞ると、プロジェクトの名前の列は出さない
   assert.equal(plan({ ...s, only: "見本" }, now).many, false);
+  // 子を持つ行が 1 つでもあれば、開閉の三角の場所を全行で取る。1 つも無い一覧（見本 2 だけ）では取らない
+  assert.equal(p.nested, true);
+  assert.deepEqual(p.rows.map((r) => r.nested), [true, true]);
+  const flat = plan({ ...s, only: "見本 2" }, now);
+  assert.equal(flat.nested, false);
+  assert.deepEqual(flat.rows.map((r) => r.nested), [false]);
 });
