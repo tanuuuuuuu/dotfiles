@@ -1,0 +1,95 @@
+// 画面に出すものの計算（画面の部品もアプリの機能も import しない。node --test で試せる）。
+//   stateOf  1 件の状態。色・印・日付の欄・棒を描くかを、ここだけで決める
+//   layout   画面の幅の割り振り
+//   plan     render() が組み立てに使う値を、View の状態からまとめて出す（絞り込みやグループ分けはここに足す）
+import { day } from "./dates.js";
+import { checks } from "./checks.js";
+import { tree } from "./tree.js";
+import { span, scale, bar } from "./axis.js";
+import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
+
+// 表示する期間の選び方: [名前, ボタンの文字]。中身は axis.js の span
+export const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]];
+
+// 1 件の状態。now は今日（"2026-12-08"）。
+//   kind     doing = 進行中 / todo = まだ始めていない / done = 完了（閉じた親）/ outside = 開いているが自分の担当ではない親
+//   outside  つなぎの行（tree.js が足した、自分の担当分ではない親。閉じていても開いていても）
+//   late     期限を過ぎている（自分の担当分だけ。閉じた親は、入れ忘れや期限切れとしては扱わない）
+//   drawn    棒を描くか（期限があって、自分の担当分か閉じた親）
+//   bar      棒の色の意味（look.js の colors の名前）: 閉じた親は緑、期限切れは赤、進行中は青、それ以外は灰
+//   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤 /
+//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（担当外の親、日付の無い閉じた親）
+export function stateOf(item, now) {
+  const outside = Boolean(item.outside);
+  const kind = outside ? (item.closed ? "done" : "outside") : item.doing ? "doing" : "todo";
+  const late = Boolean(item.end) && !outside && day(item.end) < day(now);
+  return {
+    kind, outside, late,
+    drawn: Boolean(item.end) && kind !== "outside",
+    bar: kind === "done" ? "done" : late ? "late" : kind,
+    dates: kind === "outside" || (kind === "done" && !item.start && !item.end) ? "blank" : kind === "done" ? "plain" : "check",
+  };
+}
+
+// 題名の欄の幅（全行で同じ。棒の左端をそろえる）。広い画面では題名を長く出し、狭い画面では棒の場所を残す
+const infoWidth = (inner) => Math.round(Math.min(560, Math.max(340, inner * 0.26)));
+
+// 幅の割り振り。width は画面の幅（書く px。まだ分からなければ 0）。
+//   inner  縁の空きを除いた幅
+//   info   題名の欄の幅
+//   left   棒の場所の左端（行の左から。題名の欄・期間の欄・すき間の後ろ）
+//   chart  棒の場所の幅
+//   cols   注意の一覧の列の数（幅に入るだけ）
+export function layout(width) {
+  const inner = (width || 1200) - PAD * 2;
+  const info = infoWidth(inner);
+  return {
+    inner, info,
+    left: info + DATE_W + CHART_GAP,
+    chart: Math.max(120, inner - info - DATE_W - CHART_GAP),
+    cols: Math.max(1, Math.floor((inner + GAP * 2) / (COL_MIN + GAP * 2))),
+  };
+}
+
+// 薄くしない項目の id（薄くしないときは null）。list は tree の行、hits は選んだ注意に当たった項目。
+// 注意のボタンを押している間（spot）は、当たらない行を薄くする。当たる項目が木の中に 1 つも無ければ、薄くしない
+export function spotlight(list, hits, spot) {
+  const hit = new Set(hits.map((h) => h.item.id));
+  return spot && list.some((r) => hit.has(r.item.id) || r.hidden.some((id) => hit.has(id))) ? hit : null;
+}
+
+// render() が組み立てに使う値。s は View の状態（projects only items errors loading months folded pick spot limits daysOff width）。
+// now は今日（"2026-12-08"）
+export function plan(s, now) {
+  const items = s.projects.filter((p) => !s.only || p.name === s.only).flatMap((p) => s.items[p.name] ?? []);
+  // プロジェクトの名前の列は、2 つ以上を混ぜて出しているときだけ出す（1 つに絞っているときは、どの行も同じ名前なので出さない）
+  const many = s.projects.length > 1 && !s.only;
+  const box = layout(s.width);
+  const range = span(items, now, s.months);
+  const all = checks(items, now, s.limits);
+  const picked = all.find((c) => c.key === s.pick) ?? all[0];
+  // 選んだ種類の一覧は、幅に入るだけ列を作って、上から順に詰める。
+  // 高さは「いちばん多い種類」に合わせて決める（listRows）ので、種類を切り替えても下のタイムラインは動かない
+  const per = Math.max(1, Math.ceil(picked.hits.length / box.cols));
+  const columns = Array.from({ length: box.cols }, (_, i) => picked.hits.slice(i * per, (i + 1) * per)
+    .map((h) => ({ ...h, state: stateOf(h.item, now) })));
+  const listRows = Math.min(LIST_MAX, Math.max(1, ...all.map((c) => Math.ceil(c.hits.length / box.cols))));
+  const list = tree(items, s.folded);
+  const parents = tree(items).filter((r) => r.kids > 0).map((r) => r.key); // 開閉できる行（たたむ前の木から数える）
+  const focus = spotlight(list, picked.hits, s.spot);
+  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）を足したもの。
+  // たたんだ中に当たる項目がある行も、薄くしない
+  const rows = list.map((row) => {
+    const state = stateOf(row.item, now);
+    const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
+    return { ...row, state, warn, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+  });
+  const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
+  return {
+    items, many, box, range, axis: scale(range, box.chart, s.daysOff),
+    all, picked, columns, listRows,
+    rows, parents, allFolded: parents.every((k) => s.folded.has(k)),
+    failed: s.projects.filter((p) => s.errors[p.name]).map((p) => ({ name: p.name, error: s.errors[p.name] })),
+    blank: waiting && !items.length, // まだ何も無く、読んでいる最中（「読み込み中」だけを出す）
+  };
+}

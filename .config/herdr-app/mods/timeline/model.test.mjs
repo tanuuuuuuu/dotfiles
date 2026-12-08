@@ -1,0 +1,81 @@
+// node --test model.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { stateOf, layout, spotlight, plan } from "./model.js";
+import { tree } from "./tree.js";
+
+const item = (over) => ({ id: "x", project: "A", title: "t", pr: false, start: null, end: null, ...over });
+const now = "2026-12-08";
+const pick = (s) => [s.kind, s.late, s.drawn, s.bar, s.dates];
+
+test("項目の状態: 自分の担当分", () => {
+  // 進行中（青）・まだ始めていない（灰）
+  assert.deepEqual(pick(stateOf(item({ doing: true, start: "2026-12-01", end: "2026-12-31" }), now)), ["doing", false, true, "doing", "check"]);
+  assert.deepEqual(pick(stateOf(item({ doing: false, start: "2026-12-01", end: "2026-12-31" }), now)), ["todo", false, true, "todo", "check"]);
+  // 期限切れは、進行中でも赤。今日が期限なら、まだ切れていない
+  assert.deepEqual(pick(stateOf(item({ doing: true, start: "2026-11-01", end: "2026-12-07" }), now)), ["doing", true, true, "late", "check"]);
+  assert.equal(stateOf(item({ end: now }), now).late, false);
+  // 期限なし: 棒は描かない。期間の欄は「？」で目立たせる
+  assert.deepEqual(pick(stateOf(item({ doing: true, start: "2026-12-01" }), now)), ["doing", false, false, "doing", "check"]);
+  // 開始日なし: 棒は描く（枠だけにするかは axis.js の bar の noStart）
+  assert.deepEqual(pick(stateOf(item({ end: "2026-12-31" }), now)), ["todo", false, true, "todo", "check"]);
+  assert.equal(stateOf(item({}), now).outside, false);
+});
+
+test("項目の状態: つなぎの行（自分の担当ではない親）", () => {
+  // 閉じた親: 緑。期限を過ぎていても期限切れとはしない。日付はそのまま出す
+  const closed = stateOf(item({ outside: true, closed: true, start: "2026-01-01", end: "2026-01-31" }), now);
+  assert.deepEqual(pick(closed), ["done", false, true, "done", "plain"]);
+  assert.equal(closed.outside, true);
+  // 日付の無い閉じた親: 棒も日付も出さない
+  assert.deepEqual(pick(stateOf(item({ outside: true, closed: true }), now)), ["done", false, false, "done", "blank"]);
+  // 開いている担当外の親: 日付があっても、棒も日付も出さない
+  const open = stateOf(item({ outside: true, closed: false, start: "2026-01-01", end: "2026-01-31" }), now);
+  assert.deepEqual(pick(open), ["outside", false, false, "outside", "blank"]);
+});
+
+test("幅の割り振り: 広い画面と狭い画面", () => {
+  // 広い画面: 題名の欄は上限（560）まで、注意の一覧は 4 列（460px の列が、すき間ごと入るだけ）
+  assert.deepEqual(layout(2040), { inner: 2000, info: 520, left: 520 + 132 + 12, chart: 2000 - 520 - 132 - 12, cols: 4 });
+  assert.equal(layout(3000).info, 560);
+  // 狭い画面: 題名の欄は下限（340）、棒の場所も最低 120 は取る、一覧は 1 列
+  assert.deepEqual(layout(500), { inner: 460, info: 340, left: 484, chart: 120, cols: 1 });
+  // 幅がまだ分からないとき（0）は 1200 とみなす
+  assert.deepEqual(layout(0), layout(1200));
+});
+
+test("薄くしない項目", () => {
+  const mine = (id, over) => item({ id, issue: id, title: id, parents: [], ...over });
+  const items = [mine("p"), mine("k", { parents: [{ issue: "p" }] }), mine("solo")];
+  const open = tree(items), folded = tree(items, new Set(["p"]));
+  const hits = (...ids) => ids.map((id) => ({ item: { id }, why: "" }));
+  // 注意を押していないときは、薄くしない
+  assert.equal(spotlight(open, hits("solo"), false), null);
+  // 当たる行があるとき: 当たった項目だけ
+  assert.deepEqual([...spotlight(open, hits("solo"), true)], ["solo"]);
+  // たたんだ中にだけ当たる項目があるときも、薄くする（たたんだ親の行は、plan が warn にして薄くしない）
+  assert.deepEqual([...spotlight(folded, hits("k"), true)], ["k"]);
+  // 当たる項目が 1 つも無いときは、薄くしない
+  assert.equal(spotlight(open, hits(), true), null);
+  assert.equal(spotlight(open, hits("elsewhere"), true), null);
+});
+
+test("組み立てに使う値: たたんだ中に当たる行は薄くせず、warn を付ける", () => {
+  const mine = (id, over) => item({ id, issue: id, title: id, parents: [], doing: false, moved: now, progress: null, entered: false, sub: null, blockers: [], ...over });
+  const s = {
+    projects: [{ name: "見本" }, { name: "見本 2" }], only: null,
+    items: { "見本": [mine("p", { end: "2026-12-31" }), mine("k", { parents: [{ issue: "p" }] })], "見本 2": [mine("solo", { end: "2026-12-20" })] },
+    errors: { "見本 2": "読めませんでした" }, loading: new Set(),
+    months: "6m", folded: new Set(["p"]), pick: "undated", spot: true, limits: {}, daysOff: [], width: 1240,
+  };
+  const p = plan(s, now);
+  assert.equal(p.many, true);
+  assert.deepEqual(p.rows.map((r) => [r.item.id, r.warn, r.faded]), [["solo", false, true], ["p", true, false]]);
+  assert.deepEqual(p.parents, ["p"]);
+  assert.equal(p.allFolded, true);
+  assert.deepEqual(p.failed, [{ name: "見本 2", error: "読めませんでした" }]);
+  assert.equal(p.blank, false);
+  assert.equal(p.rows[0].bar.noStart, true);
+  // 1 つに絞ると、プロジェクトの名前の列は出さない
+  assert.equal(plan({ ...s, only: "見本" }, now).many, false);
+});
