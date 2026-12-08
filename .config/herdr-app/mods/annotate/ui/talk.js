@@ -7,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { weights } from "../split.js";
 import { widened, cellMin } from "../model.js";
-import { PROSE, FONT, CELL_PX, CELL_PY, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
+import { PROSE, FONT, CELL_PX, CELL_PY, MINE_PAD, REPLY_PAD, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
 import { card, box } from "./comment.js";
 
 // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
@@ -16,7 +16,7 @@ import { card, box } from "./comment.js";
 // tailed は、しっぽを付けるか（model.js の tailed。同じ話し手が続くときは、いちばん下の 1 つだけ）
 export function mine(t, item, n, tailed) {
   const color = t.accent + "55";
-  return v_flex().relative().self_end().max_w(MINE_W).gap(2).px(12).py(8).rounded(RADIUS.bubble).bg(color)
+  return v_flex().relative().self_end().max_w(MINE_W).gap(2).px(MINE_PAD[0]).py(MINE_PAD[1]).rounded(RADIUS.bubble).bg(color)
     .text_size(FONT.body).text_color(t.foreground)
     .when(n > 0, (e) => e.mt(8))
     .children(item.text.split("\n").map((line) => div().child(line || " ")))
@@ -38,7 +38,7 @@ export function reply(t, item, shape, draft, on, tailed) {
   const { marks, pending, rows } = shape;
   // 左の吹き出し。1 行だけの返事は文字の幅まで縮める（長ければ REPLY_W で折り返す）。
   // 2 行以上ある返事は、はじめから幅を REPLY_W に決める（なぜかは model.js の widened）
-  return v_flex().relative().self_start().max_w(REPLY_W).items_start().gap(8).px(14).py(12).rounded(RADIUS.bubble).bg(t.raised)
+  return v_flex().relative().self_start().max_w(REPLY_W).items_start().gap(8).px(REPLY_PAD[0]).py(REPLY_PAD[1]).rounded(RADIUS.bubble).bg(t.raised)
     .when(widened(item.text), (e) => e.w(REPLY_W))
     .children(rows.map((row) => {
       // 表だけは自前で描く（table）。それ以外は文章の部品に任せる（prose）

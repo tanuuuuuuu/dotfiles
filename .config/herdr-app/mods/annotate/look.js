@@ -34,6 +34,9 @@ export const CELL_PY = 4;     // 上下
 // 列の幅の比（split.js の weights。半角 1 文字が 1）で CELL_FLOOR までの中身は、1 行に収まる幅を必ず取る
 export const CELL_FLOOR = 6;
 export const CELL_UNIT = 8.5; // 比の 1 を何 px と見積もるか（セルの文字 12px の数字 1 文字がおよそ 7.8px。FONT.cell を変えたら直す）
+// 吹き出しの内側の余白（左右, 上下）。返事は長い文章や表が入るので、自分の発言より少し広くする
+export const MINE_PAD = [14, 10];
+export const REPLY_PAD = [16, 14];
 export const MINE_W = "70%";  // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
 export const REPLY_W = "75%"; // エージェントの返事の吹き出しの、いちばん広いときの幅
 // 吹き出しのしっぽ（マンガの吹き出しと同じく、下の辺から下へ出す小さな三角。本人が 5 案から選んだ形）。
