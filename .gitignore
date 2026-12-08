@@ -58,6 +58,8 @@ token.json
 !.config/herdr-app/mods/my-keys/
 # shortcuts: 自作。ショートカットの一覧（キーは keys.json から、説明とカテゴリは sheet.js の表から）
 !.config/herdr-app/mods/shortcuts/
+# timeline: 自作。自分が担当している GitHub Projects の項目を、期限の早い順のタイムラインで見る全体表示（対象のプロジェクトは ~/.config/herdr-timeline.json）
+!.config/herdr-app/mods/timeline/
 
 # herdr-browser: npm で入れる Electron 本体（約 250MB）。setup.sh が npm install で入れ直す
 herdr-browser/node_modules/

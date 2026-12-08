@@ -66,6 +66,7 @@
     "cmd-shift-i": "mod.open:issues",
     "cmd-shift-t": "mod.open:delegate-dag",
     "cmd-shift-a": "mod.open:annotate",
+    "cmd-shift-r": "mod.open:timeline",
     "cmd-shift-g": "my-keys.diff",
     "cmd-j": "my-keys.unread"
   },

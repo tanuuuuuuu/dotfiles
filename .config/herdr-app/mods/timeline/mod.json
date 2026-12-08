@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "GitHub プロジェクト",
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.94,
+    "height": 0.9
+  },
+  "palette": [
+    {
+      "title": "GitHub プロジェクト（自分の担当分のタイムライン）",
+      "command": "mod.open",
+      "args": {
+        "name": "timeline"
+      },
+      "group": "App",
+      "words": "timeline roadmap github projects deadline due 期限 予定 ロードマップ タイムライン 担当"
+    }
+  ]
+}
