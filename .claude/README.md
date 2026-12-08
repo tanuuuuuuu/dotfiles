@@ -50,7 +50,7 @@ Claude Code の動作設定。主な項目：
 | ファイル | いつ動くか | 何をするか |
 |----------|------------|------------|
 | `herdr-summary.py` | セッション開始・発言のたび・終了時 | 会話を Haiku で 1 行に要約し、herdr / Herdr アプリのタブ名に出す |
-| `artifact-open-in-herdr.py` | アーティファクトを公開した直後 | Herdr アプリ内のブラウザ（herdr-browser）で開く |
+| `artifact-open-in-herdr.py` | アーティファクトを公開した直後 | 幅に合ったブラウザで開く。1000px 以下に収まるページは Herdr アプリ内のブラウザ（herdr-browser）、それより広いページとデザインのキャンバスは普段のブラウザ。Claude Code 自身が開くのは `env` の `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` で止めてある |
 
 ### output-styles/
 

@@ -1,6 +1,7 @@
 {
   "env": {
-    "DISABLE_AUTO_COMPACT": "1"
+    "DISABLE_AUTO_COMPACT": "1",
+    "CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "0"
   },
   "permissions": {
     "allow": [
@@ -111,7 +112,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__claude-artifacts__(publish_version|publish_files|edit_version)|Artifact",
+        "matcher": "^(mcp__claude-artifacts__(publish_version|publish_files|edit_version)|Artifact)$",
         "hooks": [
           {
             "type": "command",
