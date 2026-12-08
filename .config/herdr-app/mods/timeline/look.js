@@ -55,6 +55,7 @@ export const HEAD_H = 30;     // 題名・注意のボタン・表示する期�
 export const HEAD_GAP = 10;   // その行の中の、ものの間
 export const DATE_W = 132;    // 「26/12/01 – 26/12/19」の欄
 export const END_W = 58;      // 期間の欄のうち、終わりの日の幅（右端をそろえる）
+export const DATE_GAP = 4;    // 期間の欄の中の、日付と「–」の間
 export const CHART_GAP = 12;  // 期間の欄と、棒の場所の間
 export const COL_MIN = 460;   // 「注意」の一覧の、列の最小幅
 export const LIST_MAX = 8;    // 「注意」の一覧の高さの上限（行数）。超えたら、その中でスクロールする
@@ -69,18 +70,29 @@ export const RING = 1.5;      // 枠だけの印・枠だけの棒の、線の�
 export const EDGE = 1;        // 横棒の縁の線の太さ
 export const FAINT = 0.35;    // 開いている担当外の親の、棒と印の濃さ（自分の担当分の色を、下地にこの割合で混ぜる）
 export const FAINT_RING = 0.6; // 同じく、枠だけの印の濃さ（細い線なので、棒より濃くしないと消える）
+export const FADED = 0.3;     // 注意のボタンを押している間、当たらない行の濃さ（行ごと薄くする）
 export const FACE = 18;       // 担当者の丸アイコンの直径
 export const FACE_RING = 1.5; // 丸アイコンのまわりの、下地の色の縁（重ねたときの境目）
 export const FACE_LAP = 5;    // 丸アイコンを重ねる幅
 export const FACE_MAX = 3;    // 丸アイコンを並べる人数の上限（超えた分は「+2」）
+export const FACE_MORE_GAP = 3; // 丸アイコンと「+2」の間
 export const WHO_W = 64;      // 題名の欄の中の、「担当」の列（丸アイコン 3 つと「+2」が入る幅）
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
 export const THIN = 4;        // 親（子を持つ行）の細い棒の高さ。太い棒はタスク（子を持たない行）だけ
 export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
+export const ROWS_PB = 8;     // タイムラインの行の並びの、いちばん下の空き
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き
 export const AXIS_H = 42;     // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
+export const GRID = 1;        // 目盛りの線（月の頭・週の頭）と、横軸の見出しの下の線の太さ
+export const LABEL_PB = 5;    // 列の見出し（タイトル・担当・プロジェクト・期間）の下の空き（日の数字と同じ段にそろえる）
+export const MONTH_LINE_TOP = 2; // 月の頭の線を、見出しの上の端から少し下げて始める
+export const MONTH_X = 6;     // 年月の文字の、月の頭の線からの空き
+export const MONTH_TOP = 4;   // 年月の文字（上の段）の、見出しの上の端からの位置
+export const DAY_TOP = 23;    // 日の数字（下の段）の、見出しの上の端からの位置
 export const DAY_W = 28;      // 日の数字を入れる箱の幅（数字はその中央に置く）
+export const DAY_PAD = 2;     // 日の数字の後ろを塗る、左右の幅（線の上に載せる）
 export const TODAY_LINE = 1.5, TODAY_DOT = 7; // 今日の線の太さと、見出しの下の線に載せる点の直径
+export const TODAY_DOT_TOP = -4; // 今日の点の、行の並びの上の端からの位置（上にはみ出して、見出しの下の線に載せる）
 // 角の丸み
 export const RADIUS = {
   group: 8,   // ボタンの組の枠
@@ -89,4 +101,5 @@ export const RADIUS = {
   fold: 4,    // 開閉の三角のボタン
   bar: 3,     // 横棒
   thin: 2,    // 親の細い棒
+  today: 4,   // 今日の点
 };

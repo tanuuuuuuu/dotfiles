@@ -22,7 +22,8 @@
 // 計算は model.js（項目の状態 stateOf・幅の割り振り layout・組み立てに使う値 plan）と、その下の
 // dates / github / projects / checks / tree / holidays / axis（どれも node --test で試せる）。
 // 色の意味・書体・寸法は look.js、覚えておく値は store.js、担当者のアバター画像は avatars.js、画面の部品は ui/ の下
-// （controls = 汎用のボタンなど、top = 題名・更新・期間、attention = 注意、chart = タイムライン）。
+// （controls = 汎用のボタンなど、top = 題名・更新・期間、attention = 注意、chart = タイムラインの横軸・横棒・行の並び、
+// row = 行の左側の題名の欄・期間の欄・開閉の三角など。row は注意の一覧でも使う）。
 // 見本のデータ（herdr-app check 用）は sample.js。
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";

@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { PROSE, FONT, ROW, GAP, HEAD_H, HEAD_GAP, INFO_PAD, colors } from "../look.js";
 import { group, option, caption, clickable } from "./controls.js";
-import { info } from "./chart.js";
+import { info } from "./row.js";
 
 // 注意の種類を選ぶボタンの並び。件数が 0 の種類も同じ場所に出す（並びを動かさない）。
 // 押すと、下のタイムラインで当たらない行を薄くする（同じボタンをもう一度押すと、やめる。View の choose）

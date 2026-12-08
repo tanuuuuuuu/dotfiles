@@ -41,6 +41,21 @@ test("項目の状態: つなぎの行（自分の担当ではない親）", () 
   assert.deepEqual(pick(away({})), ["todo", false, false, "todo", "blank"]);
 });
 
+test("項目の状態: 親（子を持つ行）は控えめに見せる", () => {
+  const look = (s) => [s.parent, s.title, s.shape];
+  // タスク（子を持たない行）: 濃い文字、太い棒。parent を渡さなければタスクとして扱う
+  assert.deepEqual(look(stateOf(item({ doing: true, end: "2026-12-31" }), now)), [false, "foreground", "thick"]);
+  assert.deepEqual(look(stateOf(item({ doing: true, end: "2026-12-31" }), now, false)), [false, "foreground", "thick"]);
+  // 自分の親: 薄い文字、細い棒。それ以外（色・期間の欄の出し方）はタスクと同じ
+  const mine = stateOf(item({ doing: true, start: "2026-11-01", end: "2026-12-07" }), now, true);
+  assert.deepEqual(look(mine), [true, "muted", "thin"]);
+  assert.deepEqual(pick(mine), ["doing", true, true, "late", "check"]);
+  // 閉じた親: 薄い文字、細い棒
+  assert.deepEqual(look(stateOf(item({ outside: true, closed: true, end: "2026-01-31" }), now, true)), [true, "muted", "thin"]);
+  // 開いている担当外の親: いちばん薄い文字、細い棒
+  assert.deepEqual(look(stateOf(item({ outside: true, closed: false, end: "2026-12-31" }), now, true)), [true, "dim", "thin"]);
+});
+
 test("幅の割り振り: 広い画面と狭い画面", () => {
   // 広い画面: 題名の欄は上限（560）まで、注意の一覧は 4 列（460px の列が、すき間ごと入るだけ）
   assert.deepEqual(layout(2040), { inner: 2000, info: 520, left: 520 + 132 + 12, chart: 2000 - 520 - 132 - 12, cols: 4 });
@@ -79,7 +94,11 @@ test("組み立てに使う値: たたんだ中に当たる行は薄くせず、
   assert.equal(p.many, true);
   assert.deepEqual(p.rows.map((r) => [r.item.id, r.warn, r.faded]), [["solo", false, true], ["p", true, false]]);
   assert.deepEqual(p.parents, ["p"]);
-  assert.deepEqual(p.rows.map((r) => r.parent), [false, true]); // 子を持つ行は、たたんでいても親
+  assert.deepEqual(p.rows.map((r) => r.state.parent), [false, true]); // 子を持つ行は、たたんでいても親
+  assert.deepEqual(p.rows.map((r) => [r.state.shape, r.state.title]), [["thick", "foreground"], ["thin", "muted"]]);
+  // 注意の一覧は、親でも親として扱わない（題名は濃い文字、棒は太い棒のまま）
+  const asParent = plan({ ...s, pick: "done", items: { ...s.items, "見本": [mine("p", { sub: { total: 1, done: 1 } }), mine("k", { parents: [{ issue: "p" }] })] } }, now);
+  assert.deepEqual(asParent.columns.flat().map((h) => [h.item.id, h.state.parent, h.state.title, h.state.shape]), [["p", false, "foreground", "thick"]]);
   assert.equal(p.allFolded, true);
   assert.deepEqual(p.failed, [{ name: "見本 2", error: "読めませんでした" }]);
   assert.equal(p.blank, false);

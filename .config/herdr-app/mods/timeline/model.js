@@ -11,25 +11,32 @@ import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
 // 表示する期間の選び方: [名前, ボタンの文字]。中身は axis.js の span
 export const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]];
 
-// 1 件の状態。now は今日（"2026-12-08"）。
+// 1 件の状態。now は今日（"2026-12-08"）。parent は、タイムラインで子を持つ行か（たたんでいても親。
+// 注意の一覧では渡さない＝偽）。実際に動くのはタスク（子を持たない行）なので、親は控えめに見せる。
 //   kind     doing = 進行中 / todo = まだ始めていない / done = 完了（閉じた親）。開いている担当外の親も、その親の Status で doing か todo
 //   outside  つなぎの行（tree.js が足した、自分の担当分ではない親。閉じていても開いていても）
 //   away     開いているが自分の担当ではない親（棒と印を薄い色にする）
+//   parent   子を持つ行（受け取った parent のまま）
 //   late     期限を過ぎている（開いているものだけ。閉じた親は、入れ忘れや期限切れとしては扱わない）
 //   drawn    棒を描くか（期限があるか）
 //   bar      棒の色の意味（look.js の colors の名前）: 閉じた親は緑、期限切れは赤、進行中は青、それ以外は灰
-//   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤（自分の担当分）/
+//   shape    棒の形: thin = 細い棒（親）/ thick = 太い棒（タスク）。太い棒を追えば、実際に動くタスクだけが目に入るように
+//   title    題名の文字の濃さ（テーマの色の名前）: foreground = 濃い文字（タスク）/
+//            muted = 薄い文字（自分の親・閉じた親）/ dim = いちばん薄い文字（開いている担当外の親）
+//   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤（自分の担当分。親なら一段薄い文字）/
 //            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので）/
 //            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行）
-export function stateOf(item, now) {
+export function stateOf(item, now, parent = false) {
   const outside = Boolean(item.outside);
   const kind = outside && item.closed ? "done" : item.doing ? "doing" : "todo";
   const away = outside && kind !== "done";
   const late = Boolean(item.end) && kind !== "done" && day(item.end) < day(now);
   return {
-    kind, outside, away, late,
+    kind, outside, away, parent, late,
     drawn: Boolean(item.end),
     bar: kind === "done" ? "done" : late ? "late" : kind,
+    shape: parent ? "thin" : "thick",
+    title: away ? "dim" : outside || parent ? "muted" : "foreground",
     dates: !outside ? "check" : !item.start && !item.end ? "blank" : away ? "quiet" : "plain",
   };
 }
@@ -82,13 +89,13 @@ export function plan(s, now) {
   // 子を持つ行が 1 つでもあるか。1 つも無いときは、行の頭の開閉の三角の場所を取らない（全部の行が左に浮いて見えるため）
   const nested = parents.length > 0;
   const focus = spotlight(list, picked.hits, s.spot);
-  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested・
-  // parent（子を持つ行。たたんでいても親。棒を細くし、題名と日付を控えめにする）を足したもの。
+  // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested を足したもの。
+  // 状態は、子を持つ行なら親として決める（たたんでいても親。棒を細くし、題名と日付を控えめにする）。
   // たたんだ中に当たる項目がある行も、薄くしない
   const rows = list.map((row) => {
-    const state = stateOf(row.item, now);
+    const state = stateOf(row.item, now, row.kids > 0);
     const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    return { ...row, state, warn, nested, parent: row.kids > 0, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+    return { ...row, state, warn, nested, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {

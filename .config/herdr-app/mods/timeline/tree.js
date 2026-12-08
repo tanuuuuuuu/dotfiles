@@ -28,7 +28,17 @@ export function tree(items, folded = new Set()) {
     }
   }
   const NONE = "9999"; // 期限が決まらない（最後に並べる）
-  const soonest = (n) => (n.soon ??= n.kids.map(soonest).filter((d) => d !== NONE).sort()[0] ?? ((!n.item.outside && n.item.end) || NONE));
+  // その枝を並べるときの期限（"2026-12-08" か NONE）。一度決めたら n.soon に覚えておく（同じ枝を何度もたどらない）
+  const soonest = (n) => {
+    if (n.soon === undefined) {
+      // 子の枝ごとに決めた期限のうち、いちばん早いもの（決まらない枝は除く）。タスクには子が無いので、いつも無し
+      const below = n.kids.map(soonest).filter((d) => d !== NONE).sort()[0];
+      // 下で決まらないとき（タスク、または下のタスクに期限が 1 つも無い親）は、自身の期限で代える。つなぎの行は代えない
+      const own = (!n.item.outside && n.item.end) || NONE;
+      n.soon = below ?? own;
+    }
+    return n.soon;
+  };
   const order = (list) => list.sort((a, b) => soonest(a).localeCompare(soonest(b)) || a.item.title.localeCompare(b.item.title));
   const out = [];
   const under = (n) => n.kids.flatMap((k) => [k.item.id, ...under(k)]);
