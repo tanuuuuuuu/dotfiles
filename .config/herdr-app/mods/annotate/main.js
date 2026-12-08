@@ -34,7 +34,8 @@ const THUMB = 64;       // 付けた画像の表示の大きさ
 // 画像の置き場の高さ。全体へのコメントの欄では、付けた画像もこの大きさにする（画像を付けても欄の高さが変わらないよう、そろえる）
 const DROP_H = 40;
 const SEND_W = 140;     // 「まとめて送信」ボタンの幅
-const DOT_W = 16;       // 発言の頭の印（●）を、文章の左端からどれだけ左に出すか（左の余白 24 の中に収める）
+const MINE_W = "70%";   // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
+const REPLY_W = "75%";  // エージェントの返事の吹き出しの、いちばん広いときの幅
 // 文章の書体。アプリの既定の書体は日本語を持たず、日本語の太字が太く描かれないので、太字のある書体を先に指定する
 const PROSE = "Hiragino Sans";
 const store = (session) => `comments:${session}`;
@@ -424,7 +425,9 @@ export default class Annotate extends View {
 
   // 選んだ箇所のすぐ下に出すコメント欄。外側を押すと閉じる（release）ので、ここでの押下は外へ伝えない
   box(t) {
-    return contained(this.editor(t, "inline", this.pending.start === null ? this.quoteLine(t, this.pending.quote).px(8).pt(3) : null));
+    // 短い返事の吹き出しは文字の幅まで縮むので、欄がつぶれないよう、札と同じ幅は確保する
+    return contained(this.editor(t, "inline", this.pending.start === null ? this.quoteLine(t, this.pending.quote).px(8).pt(3) : null)
+      .min_w(BOX_W));
   }
 
   // 入力欄（枠・文字の欄・「追加」ボタン・画像の置き場）。インラインと全体へのコメントで同じ形。
@@ -460,28 +463,32 @@ export default class Annotate extends View {
   // 表。文章の部品が描く表は行が暗い色で塗られ、入力欄と見分けにくいので、自前で描く。
   // 行は塗らず、線で区切る。見出しの行だけ薄く色を付ける。
   // セルの中身は 1 つずつ選べる文章として描くので、表の中の文字にもコメントを付けられる。
-  // 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける
+  // 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける。
+  // 線の色は input。吹き出しの地の色の上では、border の色だと沈んで見えないため
   table(t, item, table, marks, pending) {
     const weight = weights(item.text, table.rows);
-    return v_flex().w_full().rounded(6).border(1).border_color(t.border).overflow_hidden()
+    return v_flex().w_full().rounded(6).border(1).border_color(t.input).overflow_hidden()
       .children(table.rows.map((row, r) => h_flex().w_full().items_stretch()
         .when(r === 0, (e) => e.bg(t.hover))
-        .when(r > 0, (e) => e.border_t(1).border_color(t.border))
+        .when(r > 0, (e) => e.border_t(1).border_color(t.input))
         .children(weight.map((grow, c) => {
           const cell = row[c];
           return div().flex_grow(grow).flex_basis(0).min_w(0).px(10).py(6)
             .font_family(PROSE).text_size(13).text_color(t.foreground)
-            .when(c > 0, (e) => e.border_l(1).border_color(t.border))
+            .when(c > 0, (e) => e.border_l(1).border_color(t.input))
             .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(this.prose(t, item, cell.from, cell.to, marks, pending, true)));
         }))));
   }
 
   item(t, item, n) {
     if (item.role === "user") {
-      // 自分の発言は、会話のどのあたりかを知る目印として薄く出す（コメントは付けない）。
-      // 「自分の発言 → それへの返答すべて」を 1 組として、組の頭にだけ区切りの線を引く
-      const said = div().w_full().px(10).py(6).rounded(6).bg(t.raised).text_size(12).text_color(t.muted).child(`› ${item.text}`);
-      return n === 0 ? said : v_flex().w_full().pt(22).mt(8).border_t(1).border_color(t.border).child(said);
+      // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
+      // 自分の発言にはコメントを付けない。吹き出しは文字の幅まで縮み、長いときは MINE_W で折り返す。
+      // 「自分の発言 → それへの返答すべて」が 1 組。組の頭は、前の組から少し離す
+      return v_flex().self_end().max_w(MINE_W).gap(2).px(12).py(8).rounded(14).rounded_br(4).bg(t.accent + "55")
+        .text_size(13).text_color(t.foreground)
+        .when(n > 0, (e) => e.mt(8))
+        .children(item.text.split("\n").map((line) => div().child(line || " ")));
     }
     // 書き直している最中のコメントは、札の代わりにコメント欄で出す
     const mine = this.comments.filter((c) => c.item === item.id && c !== this.drafts.inline.editing);
@@ -502,10 +509,13 @@ export default class Annotate extends View {
       // その範囲のすぐ下に、付けたコメントの札と、書いている最中のコメント欄を差し込む
       for (const c of part.after) rows.push(c === pending ? this.box(t) : this.card(t, c, this.comments.indexOf(c)));
     }
-    // ターミナルと同じく、発言の頭に ● を置く。文章の左端は自分の発言の帯の左端とそろえたいので、
-    // ● は文章の列の外（左の余白）に置く
-    return v_flex().relative().w_full().items_start().gap(8)
-      .child(div().absolute().left(-DOT_W).top(4).w(DOT_W).text_size(9).text_color(t.muted).child("●"))
+    // 左の吹き出し。1 行だけの返事は文字の幅まで縮める（長ければ REPLY_W で折り返す）。
+    // 2 行以上ある返事は、はじめから幅を REPLY_W に決める。幅を中身に任せると、
+    //   - 長い文章で、吹き出しの高さが本文より短く計算されることがある（コードの囲みを含む返事で起きた）。
+    //     あふれた文章が、次の発言に重なる
+    //   - 表の列は「残りの幅」を分け合うので、つぶれてしまう
+    return v_flex().self_start().max_w(REPLY_W).items_start().gap(8).px(14).py(12).rounded(14).rounded_bl(4).bg(t.raised)
+      .when(item.text.trim().includes("\n"), (e) => e.w(REPLY_W))
       .children(rows);
   }
 

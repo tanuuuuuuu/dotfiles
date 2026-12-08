@@ -3,7 +3,7 @@
   "title": "Annotate",
   "overlay": {
     "kind": "dialog",
-    "width": 880,
+    "width": 1080,
     "height": 0.9
   },
   "palette": [
