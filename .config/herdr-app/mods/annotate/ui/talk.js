@@ -1,32 +1,44 @@
-// 会話の部品: 自分の発言の吹き出し（mine）、エージェントの返事の吹き出し（reply）、
+// 会話の部品: 自分の発言の吹き出し（mine）、エージェントの返事の吹き出し（reply）、吹き出しのしっぽ（tail）、
 // 返事の中の選べる文章（prose）と表（table）。
 // 返事の中で何をどの順に描くかは model.js の blocks が決めた並びを見るだけ（ここで文章を分けない）。
 // on は押したときに呼ぶ関数の組（main.js の actions）。ここで使うのは select（文章を選んだとき）と、
 // 返事の中に差し込む札・コメント欄が使うもの（ui/comment.js）
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { weights } from "../split.js";
 import { widened, cellMin } from "../model.js";
-import { PROSE, FONT, CELL_PX, CELL_PY, MINE_W, REPLY_W, RADIUS } from "../look.js";
+import { PROSE, FONT, CELL_PX, CELL_PY, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
 import { card, box } from "./comment.js";
 
 // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
 // 自分の発言にはコメントを付けない。吹き出しは文字の幅まで縮み、長いときは MINE_W で折り返す。
-// 「自分の発言 → それへの返答すべて」が 1 組。組の頭は、前の組から少し離す（n は会話の中の番号）
-export function mine(t, item, n) {
-  return v_flex().self_end().max_w(MINE_W).gap(2).px(12).py(8).rounded(RADIUS.bubble).rounded_br(RADIUS.tail).bg(t.accent + "55")
+// 「自分の発言 → それへの返答すべて」が 1 組。組の頭は、前の組から少し離す（n は会話の中の番号）。
+// tailed は、しっぽを付けるか（model.js の tailed。同じ話し手が続くときは、いちばん下の 1 つだけ）
+export function mine(t, item, n, tailed) {
+  const color = t.accent + "55";
+  return v_flex().relative().self_end().max_w(MINE_W).gap(2).px(12).py(8).rounded(RADIUS.bubble).bg(color)
     .text_size(FONT.body).text_color(t.foreground)
     .when(n > 0, (e) => e.mt(8))
-    .children(item.text.split("\n").map((line) => div().child(line || " ")));
+    .children(item.text.split("\n").map((line) => div().child(line || " ")))
+    .when(tailed, (e) => e.mb(TAIL_GAP).child(tail("right", color)));
+}
+
+// 吹き出しのしっぽ。話し手の側（side は "left" か "right"）の下の辺から、下へ小さな三角を出す。色は吹き出しと同じにする。
+// 先は話し手の側へ少し流してある（形は tail-left.svg / tail-right.svg）。
+// 吹き出しとは重ねず、下の辺にぴったり付ける（自分の発言の色は半透明なので、重ねるとそこだけ濃くなる）
+function tail(side, color) {
+  const e = svg(`mods/annotate/tail-${side}.svg`).absolute().bottom(-TAIL_H).w(TAIL_W).h(TAIL_H).text_color(color);
+  return side === "right" ? e.right(TAIL_IN) : e.left(TAIL_IN);
 }
 
 // エージェントの返事。発言を、コメントやコメント欄を差し込む位置で分けて描く。
-// shape は model.js の blocks が返す { marks, pending, rows }。draft はインラインのコメントの書きかけ（コメント欄に使う）
-export function reply(t, item, shape, draft, on) {
+// shape は model.js の blocks が返す { marks, pending, rows }。draft はインラインのコメントの書きかけ（コメント欄に使う）。
+// tailed は、しっぽを付けるか（mine と同じ）
+export function reply(t, item, shape, draft, on, tailed) {
   const { marks, pending, rows } = shape;
   // 左の吹き出し。1 行だけの返事は文字の幅まで縮める（長ければ REPLY_W で折り返す）。
   // 2 行以上ある返事は、はじめから幅を REPLY_W に決める（なぜかは model.js の widened）
-  return v_flex().self_start().max_w(REPLY_W).items_start().gap(8).px(14).py(12).rounded(RADIUS.bubble).rounded_bl(RADIUS.tail).bg(t.raised)
+  return v_flex().relative().self_start().max_w(REPLY_W).items_start().gap(8).px(14).py(12).rounded(RADIUS.bubble).bg(t.raised)
     .when(widened(item.text), (e) => e.w(REPLY_W))
     .children(rows.map((row) => {
       // 表だけは自前で描く（table）。それ以外は文章の部品に任せる（prose）
@@ -36,7 +48,8 @@ export function reply(t, item, shape, draft, on) {
           .child(prose(t, item, row.from, row.to, marks, pending, on));
       }
       return row.kind === "box" ? box(t, pending, draft, on) : card(t, row.comment, row.n, on);
-    }));
+    }))
+    .when(tailed, (e) => e.mb(TAIL_GAP).child(tail("left", t.raised)));
 }
 
 // 発言の [from, to) の範囲を、選べる文章として描く。付けたコメントと選択中の箇所には印を塗る。

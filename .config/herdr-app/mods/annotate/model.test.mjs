@@ -1,7 +1,7 @@
 // node --test model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, cellMin } from "./model.js";
+import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, cellMin, tailed } from "./model.js";
 import { CELL_PX, CELL_FLOOR, CELL_UNIT } from "./look.js";
 
 const item = (id, text) => ({ id, role: "assistant", text });
@@ -101,4 +101,9 @@ test("吹き出しの幅の決め打ちと、表のセルの幅の下限", () =>
   assert.equal(cellMin(4), CELL_PX * 2 + 1 + 4 * CELL_UNIT);
   assert.equal(cellMin(CELL_FLOOR), CELL_PX * 2 + 1 + CELL_FLOOR * CELL_UNIT);
   assert.equal(cellMin(48), cellMin(CELL_FLOOR));
+});
+
+test("しっぽは、同じ話し手の発言が続くうちの、いちばん下の 1 つだけに付ける", () => {
+  const items = ["user", "assistant", "assistant", "assistant", "user", "user", "assistant"].map((role) => ({ role }));
+  assert.deepEqual(items.map((_, n) => tailed(items, n)), [true, false, false, true, false, true, true]);
 });

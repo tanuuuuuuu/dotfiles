@@ -5,6 +5,7 @@
 //   blocks      1 つの返事を、文章・表・札・コメント欄の並びにする（描くのは ui/talk.js）
 //   notes       会話のいちばん下に並べる、全体へのコメントの札
 //   widened / cellMin  吹き出しの幅を決め打ちにするか、表のセルの幅の下限
+//   tailed      吹き出しにしっぽを付けるか
 import { isNote } from "./compose.js";
 import { cuts, pieces, tables, sections } from "./split.js";
 import { CELL_PX, CELL_FLOOR, CELL_UNIT } from "./look.js";
@@ -87,6 +88,11 @@ export function notes(comments, editing) {
 //     あふれた文章が、次の発言に重なる
 //   - 表の列は「残りの幅」を分け合うので、つぶれてしまう
 export const widened = (text) => text.trim().includes("\n");
+
+// 吹き出しにしっぽを付けるか。items は画面に出す発言、n はその中の番号。
+// 同じ話し手の発言が続くときは、いちばん下の 1 つだけに付ける（本人の指定。全部に付けると、しっぽが縦に並んでうるさい）。
+// つまり、次の発言が別の話し手のものか、最後の発言のとき
+export const tailed = (items, n) => items[n + 1]?.role !== items[n].role;
 
 // 表のセルの幅の下限。grow は列の幅の比（split.js の weights）。
 // 左右の余白に加えて、比で CELL_FLOOR までの中身は 1 行に収まる幅を必ず取る（短い中身を折り返さない）

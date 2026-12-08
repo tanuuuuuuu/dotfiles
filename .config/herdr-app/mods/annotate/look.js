@@ -36,11 +36,16 @@ export const CELL_FLOOR = 6;
 export const CELL_UNIT = 8.5; // 比の 1 を何 px と見積もるか（セルの文字 12px の数字 1 文字がおよそ 7.8px。FONT.cell を変えたら直す）
 export const MINE_W = "70%";  // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
 export const REPLY_W = "75%"; // エージェントの返事の吹き出しの、いちばん広いときの幅
+// 吹き出しのしっぽ（マンガの吹き出しと同じく、下の辺から下へ出す小さな三角。本人が 5 案から選んだ形）。
+// 大きさは tail-left.svg / tail-right.svg の形と同じ比にする
+export const TAIL_W = 12;
+export const TAIL_H = 9;
+export const TAIL_IN = 16;    // 話し手の側の端から、どれだけ内側に付けるか（角の丸みより内側の、下の辺が真っ直ぐなところ）
+export const TAIL_GAP = 8;    // しっぽを付けた吹き出しの下に足す空き（しっぽが次の発言に近づきすぎないように）
 // 角の丸み
 export const RADIUS = {
   box: 8,     // 札・入力欄
   button: 6,  // ボタン・画像・画像の置き場・表
   icon: 4,    // 札の見出しの印のボタン
   bubble: 14, // 吹き出し
-  tail: 4,    // 吹き出しの、話し手の側の下の角（LINE と同じく、そこだけ尖らせる）
 };
