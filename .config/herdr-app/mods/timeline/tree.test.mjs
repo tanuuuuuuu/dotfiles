@@ -55,6 +55,12 @@ test("親子の木: たたんだ行の下は出さず、隠した項目を数え
   assert.deepEqual(tree(items, new Set(["root"]))[0].hidden.sort(), ["grandkid", "kid"]);
   assert.deepEqual(show(tree(items, new Set(["root", "kid", "もう無いイシュー"]))), ["root ▸ +2", "alone"]);
   assert.deepEqual(tree(items).filter((r) => r.kids).map((r) => r.key), ["root", "kid"]);   // 開閉できる行の名前
+  // たたんで隠しているタスク（子を持たない行）。途中の親（kid）は入らない。開いている行は空
+  assert.deepEqual(tree(items, new Set(["root"]))[0].inside.map((i) => i.id), ["grandkid"]);
+  assert.deepEqual(tree(items, new Set(["kid"])).map((r) => r.inside.map((i) => i.id)), [[], ["grandkid"], []]);
+  // 並びの順（期限の早い順）で持つ
+  const more = [...items, mine("late-task", { end: "2027-03-01", parents: [{ issue: "root" }] }), mine("soon-task", { end: "2026-12-20", parents: [{ issue: "root" }] })];
+  assert.deepEqual(tree(more, new Set(["root"]))[0].inside.map((i) => i.id), ["grandkid", "soon-task", "late-task"]);
 });
 
 test("親子の木: 親の位置は、下にあるタスク（子を持たない行）の期限で決まる", () => {

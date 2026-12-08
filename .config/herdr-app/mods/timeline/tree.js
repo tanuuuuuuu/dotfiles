@@ -1,10 +1,11 @@
 // 親子の木（親イシューの下に子を並べる。画面の部品もアプリの機能も使わない。node --test で試せる）。
 
-// 親子の木を、上から描く順の行にする: [{ item, depth, key, kids, open, hidden }]。
+// 親子の木を、上から描く順の行にする: [{ item, depth, key, kids, open, hidden, inside }]。
 //   key     その行を指す名前（イシューの ID。たたんだ行を覚えるのに使う）
 //   kids    すぐ下の子の数（0 なら開閉できない）
 //   open    開いているか（folded に key が入っていれば、たたんでいる）
 //   hidden  たたんで隠している行の項目の id（子・孫ぜんぶ。開いていれば空）
+//   inside  たたんで隠しているタスク（子を持たない行）の項目。並びの順（開いていれば空）。たたんだ親の行に、棒を重ねて出すのに使う
 //   - 親が自分の担当分にあればその下へ。無ければ、その親を「つなぎの行」（outside: true）として入れる。
 //     つなぎの行は、閉じた親（closed）と、開いているが自分の担当ではない親。プロジェクトでの日付と、進行中か（doing）、担当者（who。読んでいない控えなら null）を持たせる
 //   - 兄弟の順は、期限の早い順。実際に動くのはタスク（子を持たない行）なので、親の位置は、下にあるタスクの
@@ -42,10 +43,11 @@ export function tree(items, folded = new Set()) {
   const order = (list) => list.sort((a, b) => soonest(a).localeCompare(soonest(b)) || a.item.title.localeCompare(b.item.title));
   const out = [];
   const under = (n) => n.kids.flatMap((k) => [k.item.id, ...under(k)]);
+  const tasks = (n) => order(n.kids).flatMap((k) => (k.kids.length ? tasks(k) : [k.item]));
   const walk = (list, depth) => {
     for (const n of order(list)) {
       const open = !folded.has(n.key);
-      out.push({ item: n.item, depth, key: n.key, kids: n.kids.length, open, hidden: open ? [] : under(n) });
+      out.push({ item: n.item, depth, key: n.key, kids: n.kids.length, open, hidden: open ? [] : under(n), inside: open ? [] : tasks(n) });
       if (open) walk(n.kids, depth + 1);
     }
   };

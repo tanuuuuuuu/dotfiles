@@ -91,11 +91,14 @@ export function plan(s, now) {
   const focus = spotlight(list, picked.hits, s.spot);
   // タイムラインの行: tree の行に、状態・棒の位置・warn（たたんだ中に注意の対象がある）・faded（薄くする）・nested を足したもの。
   // 状態は、子を持つ行なら親として決める（たたんでいても親。棒を細くし、題名と日付を控えめにする）。
-  // たたんだ中に当たる項目がある行も、薄くしない
+  // たたんだ中に当たる項目がある行も、薄くしない。
+  // rollup は、たたんだ親の行に重ねて出す、中のタスクの棒（期限のあるものだけ。[{ id, state, bar }]）。
+  // たたむと中で何がいつ動くかが見えなくなるので、親の細い棒の上に、隠れているタスクの棒をそのまま載せる
   const rows = list.map((row) => {
     const state = stateOf(row.item, now, row.kids > 0);
     const warn = Boolean(focus) && row.hidden.some((id) => focus.has(id));
-    return { ...row, state, warn, nested, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
+    const rollup = row.inside.filter((item) => item.end).map((item) => ({ id: item.id, state: stateOf(item, now), bar: bar(item, range, box.chart) }));
+    return { ...row, state, warn, nested, rollup, faded: Boolean(focus) && !focus.has(row.item.id) && !warn, bar: state.drawn ? bar(row.item, range, box.chart) : null };
   });
   const waiting = s.projects.some((p) => !s.items[p.name] && s.loading.has(p.name));
   return {

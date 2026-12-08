@@ -94,6 +94,13 @@ test("組み立てに使う値: たたんだ中に当たる行は薄くせず、
   assert.equal(p.many, true);
   assert.deepEqual(p.rows.map((r) => [r.item.id, r.warn, r.faded]), [["solo", false, true], ["p", true, false]]);
   assert.deepEqual(p.parents, ["p"]);
+  // たたんだ親（p）の行には、中のタスクのうち期限のあるものの棒を重ねる。k は期限が無いので載らない
+  assert.deepEqual(p.rows.map((r) => r.rollup.length), [0, 0]);
+  const dated = plan({ ...s, items: { ...s.items, "見本": [...s.items["見本"], mine("k2", { end: "2026-12-25", doing: true, parents: [{ issue: "p" }] })] } }, now);
+  const folded = dated.rows.find((r) => r.item.id === "p");
+  assert.deepEqual(folded.rollup.map((t) => [t.id, t.state.shape, t.state.bar, t.bar.noStart]), [["k2", "thick", "doing", true]]);
+  // 開いている親には載せない（タスクは自分の行に出ている）
+  assert.deepEqual(plan({ ...s, folded: new Set() }, now).rows.map((r) => r.rollup.length), [0, 0, 0]);
   assert.deepEqual(p.rows.map((r) => r.state.parent), [false, true]); // 子を持つ行は、たたんでいても親
   assert.deepEqual(p.rows.map((r) => [r.state.shape, r.state.title]), [["thick", "foreground"], ["thin", "muted"]]);
   // 注意の一覧は、親でも親として扱わない（題名は濃い文字、棒は太い棒のまま）

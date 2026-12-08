@@ -39,7 +39,7 @@ export function axis(view, t, p) {
 }
 
 // 横棒。色は state.bar（進行中は青、まだ始めていないものは灰色、期限を過ぎたものは赤、閉じた親は緑）。
-// 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。開いている担当外の親は、同じ色を下地に混ぜた薄い色で塗る。
+// row は { state, bar }（タイムラインの行か、たたんだ親に重ねるタスク）。位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。開いている担当外の親は、同じ色を下地に混ぜた薄い色で塗る。
 // 縁に控えめな線を引いて輪郭を出す。表示する期間の外へ続いている側（cutLeft / cutRight）は、
 // 角を丸めず、線も引かない（その先に続いていると分かるように）。
 // 形は state.shape: 親（子を持つ行）は細い棒（thin）、タスクは太い棒（thick）。
@@ -60,6 +60,7 @@ export function stripe(t, row) {
 }
 
 // 行の並び（model.js の plan の rows）。期限の無い項目は、棒なしの行になる。
+// たたんだ親の行には、親の細い棒の上に、中のタスクの棒（row.rollup）を重ねて出す。
 // 選んだ注意の種類に当たらない行は薄くする（row.faded）
 export function rows(view, t, p) {
   const { box, axis: s } = p;
@@ -84,5 +85,6 @@ export function rows(view, t, p) {
           .child(dates(t, row.item, row.state))
           .child(div().w(CHART_GAP).flex_none())
           .child(div().relative().w(box.chart).h(ROW).flex_none().overflow_hidden()
-            .when(row.state.drawn, (el) => el.child(stripe(t, row)))))))));
+            .when(row.state.drawn, (el) => el.child(stripe(t, row)))
+            .children(row.rollup.map((task) => stripe(t, task)))))))));
 }
