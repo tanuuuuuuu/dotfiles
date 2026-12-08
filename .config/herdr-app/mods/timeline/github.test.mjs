@@ -12,7 +12,7 @@ test("答えを 1 件の形に直す", () => {
   const node = { id: "i1", status: { name: "進行中" }, start: { date: "2026-12-01" }, end: null,
     content: { __typename: "Issue", number: 12, title: "題", url: "https://example.com/12", repository: { name: "repo" } } };
   assert.deepEqual(shape(P[0], node), { id: "i1", project: "A", title: "題", url: "https://example.com/12", ref: "repo#12",
-    pr: false, status: "進行中", doing: true, start: "2026-12-01", end: null, issue: null, parents: [],
+    pr: false, status: "進行中", doing: true, start: "2026-12-01", end: null, issue: null, parents: [], who: [],
     progress: null, entered: false, sub: null, moved: null, blockers: [] });
   const draft = shape(P[1], { id: "i2", status: null, start: null, end: null, content: { __typename: "DraftIssue", title: "下書きの題" } });
   assert.equal(draft.ref, "下書き");
@@ -20,9 +20,9 @@ test("答えを 1 件の形に直す", () => {
 });
 
 test("答えのページ: 続きの位置と、見つからないとき", () => {
-  const json = (more) => ({ data: { repositoryOwner: { projectV2: { id: "PJ", items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
-  assert.deepEqual(page(json(true)), { nodes: [1], next: "c", project: "PJ" });
-  assert.deepEqual(page(json(false)), { nodes: [1], next: null, project: "PJ" });
+  const json = (more) => ({ data: { viewer: { login: "me" }, repositoryOwner: { projectV2: { id: "PJ", items: { pageInfo: { hasNextPage: more, endCursor: "c" }, nodes: [1] } } } } });
+  assert.deepEqual(page(json(true)), { nodes: [1], next: "c", project: "PJ", me: "me" });
+  assert.deepEqual(page(json(false)), { nodes: [1], next: null, project: "PJ", me: "me" });
   assert.throws(() => page({ data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "権限がありません" }] }), /権限がありません/);
 });
 
@@ -52,15 +52,30 @@ test("進み具合・最後に動いた日・ブロック元", () => {
   assert.deepEqual(b.blockers, [{ ref: "r#5", title: "先にやる" }]);
 });
 
+test("担当者の並び: 自分がいれば、いちばん先", () => {
+  const who = (...logins) => ({ nodes: logins.map((login) => ({ login, avatarUrl: `https://example.com/${login}.png` })) });
+  const node = (content) => ({ id: "x", status: null, start: null, end: null, content: { __typename: "Issue", id: "I9", number: 9, title: "題", repository: { name: "r" }, ...content } });
+  const names = (list) => list.map((p) => p.login);
+  // 自分を先頭へ。ほかの人の順は変えない。親の担当者も同じ
+  const got = shape(P[0], node({ assignees: who("b", "me", "a"), parent: { id: "I1", number: 1, title: "親", state: "OPEN", repository: { name: "r" }, assignees: who("c", "me") } }), "PJ", "me");
+  assert.deepEqual(names(got.who), ["me", "b", "a"]);
+  assert.deepEqual(names(got.parents[0].who), ["me", "c"]);
+  assert.equal(got.who[0].avatar, "https://example.com/me.png");
+  // 自分がいなければ、そのまま
+  assert.deepEqual(names(shape(P[0], node({ assignees: who("b", "a") }), "PJ", "me").who), ["b", "a"]);
+});
+
 test("親をたどった並びを、近い順に持つ", () => {
-  // 親 2 は閉じていて、2 つのプロジェクトに入っている。日付は、いま読んでいるプロジェクト（PJ）のものを拾う
-  const on = (project, start, end) => ({ project: { id: project }, start: { date: start }, end: { date: end } });
+  // 親 2 は閉じていて、2 つのプロジェクトに入っている。日付と Status は、いま読んでいるプロジェクト（PJ）のものを拾う。
+  // 親 1 は開いていて進行中（ほかのプロジェクトでの Status は見ない）
+  const on = (project, start, end, status = null) => ({ project: { id: project }, status: status && { name: status }, start: start && { date: start }, end: end && { date: end } });
   const up = (n, parent) => ({ id: `I${n}`, number: n, title: `親${n}`, url: `u${n}`, state: n === 2 ? "CLOSED" : "OPEN", repository: { name: "r" }, parent,
-    projectItems: { nodes: n === 2 ? [on("ほかのプロジェクト", "2026-01-01", "2026-01-31"), on("PJ", "2026-10-22", "2026-10-31")] : [] } });
+    assignees: { nodes: n === 1 ? [{ login: "someone", avatarUrl: "https://example.com/a.png" }] : [] },
+    projectItems: { nodes: n === 2 ? [on("ほかのプロジェクト", "2026-01-01", "2026-01-31", "進行中"), on("PJ", "2026-10-22", "2026-10-31", "完了")] : [on("PJ", null, "2027-03-31", "進行中")] } });
   const got = shape(P[0], { id: "x", status: null, start: null, end: null,
     content: { __typename: "Issue", id: "I9", number: 9, title: "子", repository: { name: "r" }, parent: up(2, up(1, null)) } }, "PJ");
   assert.equal(got.issue, "I9");
   assert.deepEqual(got.parents, [
-    { issue: "I2", title: "親2", ref: "r#2", url: "u2", closed: true, start: "2026-10-22", end: "2026-10-31" },
-    { issue: "I1", title: "親1", ref: "r#1", url: "u1", closed: false, start: null, end: null }]);
+    { issue: "I2", title: "親2", ref: "r#2", url: "u2", closed: true, doing: false, who: [], start: "2026-10-22", end: "2026-10-31" },
+    { issue: "I1", title: "親1", ref: "r#1", url: "u1", closed: false, doing: true, who: [{ login: "someone", avatar: "https://example.com/a.png" }], start: null, end: "2027-03-31" }]);
 });

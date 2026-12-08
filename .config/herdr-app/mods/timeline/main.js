@@ -20,7 +20,7 @@
 // ファイルの分け方: この main.js は View 本体（状態・設定と GitHub からの読み込み・操作・render での組み立て）。
 // 計算は model.js（項目の状態 stateOf・幅の割り振り layout・組み立てに使う値 plan）と、その下の
 // dates / github / projects / checks / tree / holidays / axis（どれも node --test で試せる）。
-// 色の意味・書体・寸法は look.js、覚えておく値は store.js、画面の部品は ui/ の下
+// 色の意味・書体・寸法は look.js、覚えておく値は store.js、担当者のアバター画像は avatars.js、画面の部品は ui/ の下
 // （controls = 汎用のボタンなど、top = 題名・更新・期間、attention = 注意、chart = タイムライン）。
 // 見本のデータ（herdr-app check 用）は sample.js。
 import { View } from "gpui-kit";
@@ -31,6 +31,7 @@ import { args, page, shape } from "./github.js";
 import { scope, folderName } from "./projects.js";
 import { plan } from "./model.js";
 import { store } from "./store.js";
+import { avatars } from "./avatars.js";
 import { PAD, FONT } from "./look.js";
 import { SAMPLE } from "./sample.js";
 import { message } from "./ui/controls.js";
@@ -43,6 +44,7 @@ const CONFIG = () => `${home()}/.config/herdr-timeline.json`;
 export default class Timeline extends View {
   init(_props, cx) {
     this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・項目の控え）
+    this.avatars = avatars();  // 担当者のアバター画像（「担当」の列の丸アイコン）
     this.folder = folderName(shared("space-folders")?.[""], focused()?.space);
     this.projects = null;      // 出すプロジェクト。設定を読むまで null
     this.items = {};           // プロジェクトの名前 → 項目
@@ -82,6 +84,7 @@ export default class Timeline extends View {
         const kept = this.store.kept(p);
         if (kept) { this.items[p.name] = kept.items; this.at[p.name] = kept.at; }
       }
+      this.portraits(cx);
       this.reload(cx);
     });
   }
@@ -91,7 +94,16 @@ export default class Timeline extends View {
     if (!this.projects || this.loading.size) return;
     for (const p of this.projects) this.loading.add(p.name);
     cx.notify();
-    cx.spawn(async (cx) => { await Promise.all(this.projects.map((p) => this.fetch(p).then(() => cx.notify()))); });
+    cx.spawn(async (cx) => {
+      await Promise.all(this.projects.map((p) => this.fetch(p).then(() => cx.notify())));
+      this.portraits(cx);
+    });
+  }
+
+  // 担当者（項目と、その親）のアバター画像を用意する（前に取ってあった分が使えると分かったら、描き直す）
+  portraits(cx) {
+    const people = Object.values(this.items).flat().flatMap((i) => [...(i.who ?? []), ...(i.parents ?? []).flatMap((p) => p.who ?? [])]);
+    cx.spawn(async (cx) => { if (await this.avatars.load(people)) cx.notify(); });
   }
 
   // 1 プロジェクト分を読む。100 件を超えたら続きも読む
@@ -101,8 +113,8 @@ export default class Timeline extends View {
       for (let after = null, guard = 0; guard < 20; guard++) {
         const r = await exec("gh", args(p, after), { timeout: 20000 });
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `gh が失敗しました（${r.code}）`);
-        const { nodes, next, project } = page(JSON.parse(r.stdout));
-        items.push(...nodes.map((n) => shape(p, n, project)));
+        const { nodes, next, project, me } = page(JSON.parse(r.stdout));
+        items.push(...nodes.map((n) => shape(p, n, project, me)));
         if (!next) break;
         after = next;
       }

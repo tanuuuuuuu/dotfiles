@@ -6,7 +6,7 @@ import { tree } from "./tree.js";
 const item = (over) => ({ id: "x", project: "A", title: "t", pr: false, start: null, end: null, ...over });
 
 test("親子の木: 字下げの深さ、つなぎの行、期限の近い枝が上", () => {
-  const up = (issue) => ({ issue, title: `担当外 ${issue}`, ref: `r#${issue}`, url: null, closed: issue === "top", start: issue === "top" ? "2026-01-01" : null, end: issue === "top" ? "2026-01-31" : null });
+  const up = (issue) => ({ issue, title: `担当外 ${issue}`, ref: `r#${issue}`, url: null, closed: issue === "top", doing: issue === "mid", who: issue === "mid" ? [{ login: "someone", avatar: null }] : undefined, start: issue === "top" ? "2026-01-01" : null, end: issue === "top" ? "2026-01-31" : null });
   const mine = (id, over) => item({ id, issue: id, title: id, parents: [], ...over });
   const rows = tree([
     mine("root-late", { end: "2027-06-30" }),
@@ -33,7 +33,11 @@ test("親子の木: 字下げの深さ、つなぎの行、期限の近い枝が
   ]);
   const top = rows.find((r) => r.item.id === "outside:top").item;
   // 閉じた親は期間を持つ。ただし、その古い期限で枝が上に来ることはない（並びは上のとおり）
-  assert.deepEqual([top.outside, top.closed, top.title, top.ref, top.start, top.end, top.project], [true, true, "担当外 top", "r#top", "2026-01-01", "2026-01-31", "A"]);
+  assert.deepEqual([top.outside, top.closed, top.doing, top.title, top.ref, top.start, top.end, top.project], [true, true, false, "担当外 top", "r#top", "2026-01-01", "2026-01-31", "A"]);
+  // 開いている担当外の親は、進行中か（その親の Status）も持つ
+  const mid = rows.find((r) => r.item.id === "outside:mid").item;
+  assert.deepEqual([mid.doing, mid.who], [true, [{ login: "someone", avatar: null }]]);
+  assert.equal(top.who, null); // 担当者を読んでいない控えは null（「担当なし」とは区別する）
 });
 
 test("親子の木: たたんだ行の下は出さず、隠した項目を数える", () => {

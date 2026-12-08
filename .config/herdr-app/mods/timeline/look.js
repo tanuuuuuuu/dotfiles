@@ -4,9 +4,19 @@
 // 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 緑 = 完了（閉じた親）/ 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
 // 紫はテーマに無いので、GitHub の紫を直に書く。ほかはテーマの色の名前で指す
 const TODAY = "#a371f7";
+// 色 a を、下地 b に k（0〜1）だけ混ぜた、透けない色。a は "#rrggbb" か "#rrggbbaa"（透明度があれば、そのぶん薄く混ぜる）。
+// 読めない形の色なら、a をそのまま返す
+export function blend(a, b, k) {
+  const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+  if (!hex.test(a) || !hex.test(b)) return a;
+  const part = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  const share = k * (a.length === 9 ? part(a, 3) / 255 : 1);
+  return "#" + [0, 1, 2].map((i) => Math.round(part(a, i) * share + part(b, i) * (1 - share)).toString(16).padStart(2, "0")).join("");
+}
+
 // t は theme()。どの色の意味かは、model.js の stateOf が決める（棒の色は state.bar、印は state.kind）
 export function colors(t) {
-  return {
+  const c = {
     doing: t.ansi4,         // 進行中
     todo: t.muted + "b3",   // まだ始めていない（棒）
     done: t.ansi2,          // 完了（閉じた親）
@@ -16,6 +26,13 @@ export function colors(t) {
     off: t.muted + "1a",    // 休みの日の帯
     edge: t.foreground + "40", // 横棒の縁の線（控えめに輪郭を出す。どの色の棒にも同じ線）
     error: t.ansi1,         // 読めなかったときの知らせ（赤だが、項目の状態ではない）
+  };
+  // 開いている担当外の親: 自分の担当分と同じ色を、下地に混ぜて薄くする（透明にはしない。後ろの帯や線が透けると、場所で色が変わるため）
+  return {
+    ...c,
+    away: (name) => blend(c[name], t.popover, FAINT),  // 棒と、塗った印。name は doing / todo / late
+    awayRing: blend(t.dim, t.popover, FAINT_RING),      // 枠だけの印（まだ始めていない）
+    awayEdge: t.foreground + "16",                      // 横棒の縁の線（edge を同じ割合で薄く）
   };
 }
 
@@ -50,6 +67,13 @@ export const ARROW = 11;      // 開閉の三角の絵の大きさ
 export const MARK = 8;        // 状態の印（丸）の直径
 export const RING = 1.5;      // 枠だけの印・枠だけの棒の、線の太さ
 export const EDGE = 1;        // 横棒の縁の線の太さ
+export const FAINT = 0.35;    // 開いている担当外の親の、棒と印の濃さ（自分の担当分の色を、下地にこの割合で混ぜる）
+export const FAINT_RING = 0.6; // 同じく、枠だけの印の濃さ（細い線なので、棒より濃くしないと消える）
+export const FACE = 18;       // 担当者の丸アイコンの直径
+export const FACE_RING = 1.5; // 丸アイコンのまわりの、下地の色の縁（重ねたときの境目）
+export const FACE_LAP = 5;    // 丸アイコンを重ねる幅
+export const FACE_MAX = 3;    // 丸アイコンを並べる人数の上限（超えた分は「+2」）
+export const WHO_W = 64;      // 題名の欄の中の、「担当」の列（丸アイコン 3 つと「+2」が入る幅）
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
 export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き

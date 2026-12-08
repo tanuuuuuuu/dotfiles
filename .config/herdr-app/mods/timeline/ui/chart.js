@@ -1,29 +1,49 @@
 // タイムラインの部品: 横軸の見出し（axis）、行（rows）、題名の欄（info）、状態の印（mark）、
-// 開閉の三角（fold・foldAll）、期間の欄（dates）、横棒（stripe）。
+// 担当者の丸アイコン（faces）、開閉の三角（fold・foldAll）、期間の欄（dates）、横棒（stripe）。
 // どの色・印・欄の出し方にするかは model.js の stateOf が決めた state を見るだけ（ここで項目を判定しない）
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { period } from "../dates.js";
 import {
   PROSE, FONT, ROW, DATE_W, END_W, CHART_GAP, INFO_PAD, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
-  MARK, RING, EDGE, BAR_INSET, SCROLL_W, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
+  MARK, RING, EDGE, FACE, FACE_RING, FACE_LAP, FACE_MAX, WHO_W, BAR_INSET, SCROLL_W, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
 } from "../look.js";
 import { clickable } from "./controls.js";
 
 // 状態の印: 進行中は青く塗った丸、閉じた親は緑に塗った丸、まだ始めていないものは灰色の輪。
-// 開いているが自分の担当ではない親には、印を出さない（場所だけ空ける）
+// 開いているが自分の担当ではない親は、同じ印を薄い色で出す
 export function mark(t, state) {
-  const dot = div().w(MARK).h(MARK).rounded(MARK / 2).flex_none();
-  if (state.kind === "outside") return dot;
-  if (state.kind === "todo") return dot.border(RING).border_color(t.dim);
-  return dot.bg(colors(t)[state.kind]); // doing（青）か done（緑）
+  const c = colors(t), dot = div().w(MARK).h(MARK).rounded(MARK / 2).flex_none();
+  if (state.kind === "todo") return dot.border(RING).border_color(state.away ? c.awayRing : t.dim);
+  return dot.bg(state.away ? c.away(state.kind) : c[state.kind]); // doing（青）か done（緑）
+}
+
+// 「担当」の列: 担当者の丸アイコン（どの行も同じ幅を取る）。FACE_MAX 人まで少し重ねて並べ、残りは「+2」。
+// 画像がまだ無い人は頭文字の丸、担当者がいなければ点線の丸。カーソルを乗せると名前を出す。
+// 画像は view.avatars（avatars.js）が用意する。
+// item.who が無いのは、担当者を読む前の形の控え。読み直すまで、場所だけ空ける
+export function faces(view, t, item) {
+  const who = item.who, wrap = h_flex().id(`who-${item.id}`).w(WHO_W).flex_none().items_center();
+  if (!who) return wrap;
+  if (!who.length) return wrap.tooltip("担当なし").child(div().size(FACE).rounded(FACE / 2).border(RING).border_dashed().border_color(t.dim));
+  const face = (p) => {
+    const path = view.avatars.path(p.login);
+    return path ? image(path).size(FACE).rounded(FACE / 2)
+      : div().size(FACE).rounded(FACE / 2).bg(t.raised).flex().items_center().justify_center().text_size(FONT.tiny).text_color(t.muted).child(p.login.slice(0, 1).toUpperCase());
+  };
+  // 丸のまわりに下地の色の縁を付けて、重なった丸の境目を出す
+  const framed = (p, i) => div().flex_none().p(FACE_RING).rounded(FACE / 2 + FACE_RING).bg(t.popover).when(i > 0, (el) => el.ml(-FACE_LAP - FACE_RING * 2)).child(face(p));
+  return wrap.tooltip(who.map((p) => `@${p.login}`).join("  "))
+    .children(who.slice(0, FACE_MAX).map(framed))
+    .when(who.length > FACE_MAX, (el) => el.child(div().ml(3).text_size(FONT.tiny).text_color(t.muted).child(`+${who.length - FACE_MAX}`)));
 }
 
 // 題名の欄。印・題名・リポジトリと番号（複数のプロジェクトを出しているときは、その名前も）。
 // why は注意の一覧で添える理由（「47日動きなし」など）。depth は親子の並びでの字下げの段数。
-// つなぎの行（outside）は薄い文字にする。閉じた親は緑の印で分かるので文字は添えず、開いている担当外の親には「担当外」と添える
+// つなぎの行（outside）は薄い文字にする（閉じた親は緑の印で、開いている担当外の親は薄い印と棒で分かる）
 // row はタイムラインの行のときだけ渡す（model.js の plan の行。warn = たたんだ中に注意の対象がある）。
-// そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添える。
+// そのときは、印の左に開閉の三角の場所を取り、たたんでいれば隠した件数（+3）を題名の後ろに添え、
+// 番号の後ろに「担当」の列（担当者の丸アイコン）を出す（注意の一覧には出さない）。
 // ただし、子を持つ行が 1 つも無い一覧（row.nested が偽）では、三角の場所を取らない
 export function info(view, t, item, state, many, why, row = null) {
   const c = colors(t);
@@ -33,10 +53,10 @@ export function info(view, t, item, state, many, why, row = null) {
     .child(row?.nested ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(fold(view, t, row)).child(mark(t, state)) : mark(t, state))
     .child(div().flex_1().min_w(0).truncate().font_family(PROSE).text_color(state.outside ? t.muted : t.foreground).child(item.title))
     .when(Boolean(row) && row.kids > 0 && !row.open, (el) => el.child(div().flex_none().text_size(FONT.small).text_color(row.warn ? c.warn : t.dim).child(`+${row.hidden.length}`)))
-    .when(state.kind === "outside", (el) => el.child(div().flex_none().font_family(PROSE).text_size(FONT.tiny).text_color(t.dim).child("担当外")))
     .when(Boolean(why), (el) => el.child(div().flex_none().font_family(PROSE).text_size(FONT.small).text_color(c.warn).child(why)))
     .when(item.pr, (el) => el.child(div().flex_none().text_size(FONT.tiny).text_color(t.dim).child("PR")))
     .child(div().flex_none().text_size(FONT.small).text_color(t.dim).child(item.ref))
+    .when(Boolean(row), (el) => el.child(faces(view, t, item)))
     .when(many, (el) => el.child(div().flex_none().w(PROJECT_W).truncate().font_family(PROSE).text_size(FONT.small).text_color(t.muted).child(item.project)));
 }
 
@@ -73,7 +93,7 @@ export function foldAll(view, t, parents, allFolded) {
 // 月の頭の線は見出しの中まで伸ばし、年月の文字の左に付ける。日の数字は後ろを塗って、線の上に載せる。
 // 今日は文字で書かず、数字の色と、見出しの下の線に載せた点（rows が描く）で示す。休みの日の数字は薄くする。
 // スクロールしても動かないよう、行の外に置く
-// 左には、行の列の見出し（タイトル・プロジェクト・期間）を、日の数字と同じ段に置く
+// 左には、行の列の見出し（タイトル・担当・プロジェクト・期間）を、日の数字と同じ段に置く
 export function axis(view, t, p) {
   const { box, axis: s } = p;
   const c = colors(t);
@@ -86,6 +106,7 @@ export function axis(view, t, p) {
           ? h_flex().flex_none().gap(FOLD_GAP).items_center().child(foldAll(view, t, p.parents, p.allFolded)).child(div().w(MARK).flex_none())
           : div().w(MARK).flex_none())
         .child(head("タイトル").flex_1().min_w(0))
+        .child(head("担当").w(WHO_W).flex_none())
         .when(p.many, (el) => el.child(head("プロジェクト").w(PROJECT_W).flex_none())))
       .child(h_flex().w(DATE_W).flex_none().justify_center().child(head("期間"))))
     .child(div().relative().w(box.chart).h(AXIS_H).flex_none().overflow_hidden()
@@ -98,13 +119,21 @@ export function axis(view, t, p) {
 
 // 「26/12/01 – 26/12/19」（dates.js の period）。出し方は state.dates（model.js の stateOf）:
 //   check  入っていない日付は「？」を目立つ色で出す。期限を過ぎていれば期限を赤くする
+//   quiet  開いているが自分の担当ではない親。入っている日付を薄い文字で出す。期限を過ぎていれば期限を赤くする。
+//          入っていない日付は「？」にせず空ける（片方だけなら「–」は出す）
 //   plain  閉じた親。入っている日付をそのまま出す（入れ忘れや期限切れとしては扱わない）
-//   blank  開いているが自分の担当ではない親。空けておく
+//   blank  日付が 1 つも無い、つなぎの行。空けておく
 export function dates(t, item, state) {
   const c = colors(t);
   const cell = h_flex().w(DATE_W).flex_none().gap(4).justify_end().text_size(FONT.medium);
   if (state.dates === "blank") return cell;
   const { start, end } = period(item);
+  if (state.dates === "quiet") {
+    return cell
+      .child(div().text_color(t.dim).child(start ?? ""))
+      .child(div().text_color(t.dim).child("–"))
+      .child(div().w(END_W).text_color(state.late ? c.late : t.muted).child(end ?? ""));
+  }
   if (state.dates === "plain") {
     return cell
       .child(div().text_color(t.muted).child(start ?? ""))
@@ -118,20 +147,20 @@ export function dates(t, item, state) {
 }
 
 // 横棒。色は state.bar（進行中は青、まだ始めていないものは灰色、期限を過ぎたものは赤、閉じた親は緑）。
-// 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。
+// 位置は row.bar（axis.js の bar）。開始日が無いものは枠だけ。開いている担当外の親は、同じ色を下地に混ぜた薄い色で塗る。
 // 縁に控えめな線を引いて輪郭を出す。表示する期間の外へ続いている側（cutLeft / cutRight）は、
 // 角を丸めず、線も引かない（その先に続いていると分かるように）
 export function stripe(t, row) {
-  const c = colors(t), b = row.bar, color = c[row.state.bar];
+  const c = colors(t), b = row.bar, away = row.state.away, color = away ? c.away(row.state.bar) : c[row.state.bar];
   const line = b.noStart ? RING : EDGE; // 枠だけの棒は、枠そのものが棒なので太く、棒の色で引く
   return div().absolute().left(b.left).top(BAR_INSET).w(b.width).h(ROW - BAR_INSET * 2)
-    .border_t(line).border_b(line).border_color(b.noStart ? color : c.edge)
+    .border_t(line).border_b(line).border_color(b.noStart ? color : away ? c.awayEdge : c.edge)
     .when(!b.cutLeft, (el) => el.rounded_l(RADIUS.bar).border_l(line))
     .when(!b.cutRight, (el) => el.rounded_r(RADIUS.bar).border_r(line))
     .when(!b.noStart, (el) => el.bg(color));
 }
 
-// 行（model.js の plan の rows）。期限の無い項目と、開いているが自分の担当ではない親は、棒なしの行になる。
+// 行（model.js の plan の rows）。期限の無い項目は、棒なしの行になる。
 // 選んだ注意の種類に当たらない行は薄くする（row.faded）
 export function rows(view, t, p) {
   const { box, axis: s } = p;

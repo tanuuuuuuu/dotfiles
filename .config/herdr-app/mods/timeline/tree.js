@@ -6,7 +6,7 @@
 //   open    開いているか（folded に key が入っていれば、たたんでいる）
 //   hidden  たたんで隠している行の項目の id（子・孫ぜんぶ。開いていれば空）
 //   - 親が自分の担当分にあればその下へ。無ければ、その親を「つなぎの行」（outside: true）として入れる。
-//     つなぎの行は、閉じた親（closed）と、開いているが自分の担当ではない親。プロジェクトでの日付があれば持たせる
+//     つなぎの行は、閉じた親（closed）と、開いているが自分の担当ではない親。プロジェクトでの日付と、進行中か（doing）、担当者（who。読んでいない控えなら null）を持たせる
 //   - 兄弟の順は「その枝でいちばん早い期限」の早い順（期限の近い仕事を含む枝が上に来る）。期限が 1 つも無い枝は最後
 export function tree(items, folded = new Set()) {
   const mine = new Map(items.filter((i) => i.issue).map((i) => [i.issue, i]));
@@ -16,7 +16,7 @@ export function tree(items, folded = new Set()) {
     let below = get(item.issue ?? item.id, () => item);
     for (const p of item.parents ?? []) {
       const above = get(p.issue, () => mine.get(p.issue)
-        ?? { id: `outside:${p.issue}`, outside: true, project: item.project, title: p.title, ref: p.ref, url: p.url, closed: p.closed, start: p.start ?? null, end: p.end ?? null });
+        ?? { id: `outside:${p.issue}`, outside: true, project: item.project, title: p.title, ref: p.ref, url: p.url, closed: p.closed, doing: Boolean(p.doing), who: p.who ?? null, start: p.start ?? null, end: p.end ?? null });
       if (!above.kids.includes(below)) above.kids.push(below);
       below.child = true;
       below = above;

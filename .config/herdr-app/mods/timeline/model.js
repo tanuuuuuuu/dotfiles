@@ -12,22 +12,25 @@ import { PAD, GAP, DATE_W, CHART_GAP, COL_MIN, LIST_MAX } from "./look.js";
 export const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]];
 
 // 1 件の状態。now は今日（"2026-12-08"）。
-//   kind     doing = 進行中 / todo = まだ始めていない / done = 完了（閉じた親）/ outside = 開いているが自分の担当ではない親
+//   kind     doing = 進行中 / todo = まだ始めていない / done = 完了（閉じた親）。開いている担当外の親も、その親の Status で doing か todo
 //   outside  つなぎの行（tree.js が足した、自分の担当分ではない親。閉じていても開いていても）
-//   late     期限を過ぎている（自分の担当分だけ。閉じた親は、入れ忘れや期限切れとしては扱わない）
-//   drawn    棒を描くか（期限があって、自分の担当分か閉じた親）
+//   away     開いているが自分の担当ではない親（棒と印を薄い色にする）
+//   late     期限を過ぎている（開いているものだけ。閉じた親は、入れ忘れや期限切れとしては扱わない）
+//   drawn    棒を描くか（期限があるか）
 //   bar      棒の色の意味（look.js の colors の名前）: 閉じた親は緑、期限切れは赤、進行中は青、それ以外は灰
-//   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤 /
-//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（担当外の親、日付の無い閉じた親）
+//   dates    期間の欄の出し方: check = 入っていない日付を「？」で目立たせ、期限切れなら赤（自分の担当分）/
+//            quiet = 入っている日付を薄い文字で出し、期限切れなら赤。入っていない日付は空ける（開いている担当外の親。入れるのは担当者なので）/
+//            plain = 入っている日付をそのまま（閉じた親）/ blank = 空けておく（日付が 1 つも無い、つなぎの行）
 export function stateOf(item, now) {
   const outside = Boolean(item.outside);
-  const kind = outside ? (item.closed ? "done" : "outside") : item.doing ? "doing" : "todo";
-  const late = Boolean(item.end) && !outside && day(item.end) < day(now);
+  const kind = outside && item.closed ? "done" : item.doing ? "doing" : "todo";
+  const away = outside && kind !== "done";
+  const late = Boolean(item.end) && kind !== "done" && day(item.end) < day(now);
   return {
-    kind, outside, late,
-    drawn: Boolean(item.end) && kind !== "outside",
+    kind, outside, away, late,
+    drawn: Boolean(item.end),
     bar: kind === "done" ? "done" : late ? "late" : kind,
-    dates: kind === "outside" || (kind === "done" && !item.start && !item.end) ? "blank" : kind === "done" ? "plain" : "check",
+    dates: !outside ? "check" : !item.start && !item.end ? "blank" : away ? "quiet" : "plain",
   };
 }
 
@@ -37,7 +40,7 @@ const infoWidth = (inner) => Math.round(Math.min(560, Math.max(340, inner * 0.26
 // 幅の割り振り。width は画面の幅（書く px。まだ分からなければ 0）。
 //   inner  縁の空きを除いた幅
 //   info   題名の欄の幅
-//   left   棒の場所の左端（行の左から。題名の欄・期間の欄・すき間の後ろ）
+//   left   棒の場所の左端（行の左から。題名の欄・期間の欄・すき間の後ろ）。題名の欄には、番号・担当・プロジェクトの列も入る
 //   chart  棒の場所の幅
 //   cols   注意の一覧の列の数（幅に入るだけ）
 export function layout(width) {

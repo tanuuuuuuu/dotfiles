@@ -8,8 +8,11 @@ import { today } from "./dates.js";
 // （進捗率のフィールドが無いプロジェクトは空の名前を渡す。答えは null になる）。
 // 子イシューの更新日も読む: 親のイシュー自体は動いていなくても、子が動いていれば「動きなし」ではないため。
 // 親は 3 つ上まで読む（実際の深さは最大 4 階層だった。それより上があっても、読んだところを根として出すだけ）。
-// 親については、同じプロジェクトでの日付も読む（閉じた親を、期間つきで出すため）。
+// 親については、同じプロジェクトでの日付と Status も読む（自分の担当ではない親を、期間と状態の色つきで出すため）。
+// 担当者（丸アイコンで出す）は、項目にも親にも読む。下書きは Assignable ではないので、W を使わずに同じ中身を直に書く。
+// 自分のログイン名（viewer）も読む: 担当者の並びで、自分をいちばん先に出すため。
 export const QUERY = `query($o:String!,$n:Int!,$q:String!,$s:String!,$e:String!,$p:String!,$after:String){
+  viewer{ login }
   repositoryOwner(login:$o){ ... on ProjectV2Owner{ projectV2(number:$n){ id
     items(first:100, after:$after, query:$q){ pageInfo{ hasNextPage endCursor } nodes{ id updatedAt
       status: fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } }
@@ -17,15 +20,17 @@ export const QUERY = `query($o:String!,$n:Int!,$q:String!,$s:String!,$e:String!,
       end: fieldValueByName(name:$e){ ... on ProjectV2ItemFieldDateValue{ date } }
       progress: fieldValueByName(name:$p){ ... on ProjectV2ItemFieldNumberValue{ number } }
       content{ __typename
-        ... on Issue{ id number title url updatedAt repository{ name }
+        ... on Issue{ id number title url updatedAt repository{ name } ...W
           parent{ ...P parent{ ...P parent{ ...P } } }
           subIssuesSummary{ total completed }
           subIssues(first:100){ nodes{ updatedAt } }
           blockedBy(first:10){ nodes{ number title state repository{ name } } } }
-        ... on PullRequest{ id number title url updatedAt repository{ name } }
-        ... on DraftIssue{ title updatedAt } } } } } } } }
-fragment P on Issue{ id number title url state repository{ name }
+        ... on PullRequest{ id number title url updatedAt repository{ name } ...W }
+        ... on DraftIssue{ title updatedAt assignees(first:10){ nodes{ login avatarUrl(size:64) } } } } } } } } } }
+fragment W on Assignable{ assignees(first:10){ nodes{ login avatarUrl(size:64) } } }
+fragment P on Issue{ id number title url state repository{ name } ...W
   projectItems(first:10){ nodes{ project{ id }
+    status: fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } }
     start: fieldValueByName(name:$s){ ... on ProjectV2ItemFieldDateValue{ date } }
     end: fieldValueByName(name:$e){ ... on ProjectV2ItemFieldDateValue{ date } } } } }`;
 
@@ -36,17 +41,21 @@ export function args(project, after) {
     ...(after ? ["-f", `after=${after}`] : [])];
 }
 
-// 答えの 1 ページ分。project はプロジェクトの ID（親イシューの日付を、同じプロジェクトのものから拾うのに使う）。
+// 答えの 1 ページ分。project はプロジェクトの ID（親イシューの日付を、同じプロジェクトのものから拾うのに使う）、me は自分のログイン名。
 // プロジェクトが見つからない（番号ちがい・権限なし）ときは理由を投げる
 export function page(json) {
   const items = json?.data?.repositoryOwner?.projectV2?.items;
   if (!items) throw new Error(json?.errors?.[0]?.message ?? "プロジェクトが見つかりません");
-  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null, project: json.data.repositoryOwner.projectV2.id ?? null };
+  return { nodes: items.nodes ?? [], next: items.pageInfo?.hasNextPage ? items.pageInfo.endCursor : null, project: json.data.repositoryOwner.projectV2.id ?? null, me: json.data.viewer?.login ?? null };
 }
+
+// 担当者の並び: [{ login, avatar }]（avatar は画像の URL）。自分（me）が入っていれば、いちばん先に出す（ほかの人の順は GitHub のまま）
+const people = (c, me) => (c.assignees?.nodes ?? []).map((a) => ({ login: a.login, avatar: a.avatarUrl ?? null }))
+  .sort((a, b) => (b.login === me) - (a.login === me));
 
 const refOf = (c) => (c.number ? `${c.repository?.name ?? ""}#${c.number}` : "下書き");
 
-export function shape(project, node, projectId = null) {
+export function shape(project, node, projectId = null, me = null) {
   const c = node.content ?? {};
   const status = node.status?.name ?? null;
   const sub = c.subIssuesSummary?.total ? { total: c.subIssuesSummary.total, done: c.subIssuesSummary.completed } : null;
@@ -59,7 +68,8 @@ export function shape(project, node, projectId = null) {
   for (let up = c.parent; up; up = up.parent) {
     const on = (up.projectItems?.nodes ?? []).find((x) => x.project?.id === projectId); // 同じプロジェクトでの、その親の項目
     parents.push({ issue: up.id, title: up.title, ref: refOf(up), url: up.url, closed: up.state === "CLOSED",
-      start: on?.start?.date ?? null, end: on?.end?.date ?? null });
+      doing: (project.doing ?? []).includes(on?.status?.name ?? null),
+      who: people(up, me), start: on?.start?.date ?? null, end: on?.end?.date ?? null });
   }
   // 最後に動いた日: イシュー本体・プロジェクトの項目（日付や Status の変更）・子イシューのうち、いちばん新しいもの
   const stamps = [c.updatedAt, node.updatedAt, ...(c.subIssues?.nodes ?? []).map((k) => k.updatedAt)].filter(Boolean).sort();
@@ -67,7 +77,7 @@ export function shape(project, node, projectId = null) {
     id: node.id, project: project.name,
     issue: c.id ?? null, parents,
     title: c.title ?? "(題名なし)", url: c.url ?? null,
-    ref: refOf(c),
+    ref: refOf(c), who: people(c, me),
     pr: c.__typename === "PullRequest",
     status, doing: (project.doing ?? []).includes(status),
     start: node.start?.date ?? null, end: node.end?.date ?? null,

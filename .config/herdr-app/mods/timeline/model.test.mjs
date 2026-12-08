@@ -7,6 +7,7 @@ import { tree } from "./tree.js";
 const item = (over) => ({ id: "x", project: "A", title: "t", pr: false, start: null, end: null, ...over });
 const now = "2026-12-08";
 const pick = (s) => [s.kind, s.late, s.drawn, s.bar, s.dates];
+const away = (over) => stateOf(item({ outside: true, closed: false, ...over }), now);
 
 test("項目の状態: 自分の担当分", () => {
   // 進行中（青）・まだ始めていない（灰）
@@ -29,9 +30,15 @@ test("項目の状態: つなぎの行（自分の担当ではない親）", () 
   assert.equal(closed.outside, true);
   // 日付の無い閉じた親: 棒も日付も出さない
   assert.deepEqual(pick(stateOf(item({ outside: true, closed: true }), now)), ["done", false, false, "done", "blank"]);
-  // 開いている担当外の親: 日付があっても、棒も日付も出さない
-  const open = stateOf(item({ outside: true, closed: false, start: "2026-01-01", end: "2026-01-31" }), now);
-  assert.deepEqual(pick(open), ["outside", false, false, "outside", "blank"]);
+  assert.equal(closed.away, false);
+  // 開いている担当外の親: その親の Status の色（進行中は青、それ以外は灰）で棒を描き、薄くする（away）。日付は目立たせずに出す
+  assert.deepEqual(pick(away({ doing: true, start: "2026-12-01", end: "2026-12-31" })), ["doing", false, true, "doing", "quiet"]);
+  assert.deepEqual(pick(away({ doing: false, start: "2026-12-01", end: "2026-12-31" })), ["todo", false, true, "todo", "quiet"]);
+  assert.equal(away({ end: "2026-12-31" }).away, true);
+  // 期限を過ぎていれば赤。期限が無ければ棒は描かない（「？」は出さない）。日付が 1 つも無ければ空ける
+  assert.deepEqual(pick(away({ doing: true, start: "2026-01-01", end: "2026-01-31" })), ["doing", true, true, "late", "quiet"]);
+  assert.deepEqual(pick(away({ start: "2026-12-01" })), ["todo", false, false, "todo", "quiet"]);
+  assert.deepEqual(pick(away({})), ["todo", false, false, "todo", "blank"]);
 });
 
 test("幅の割り振り: 広い画面と狭い画面", () => {
