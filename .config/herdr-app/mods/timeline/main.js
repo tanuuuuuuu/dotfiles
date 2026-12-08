@@ -1,12 +1,12 @@
 // 自分が担当している GitHub Projects の項目を、期限の早い順のタイムラインで見せる全体表示。
-// 上に「注意」（期限なし・期限切れ・動きなし・遅れ気味・ブロック中・閉じ忘れ。判定は data.js の checks）、
+// 上に「注意」（期限なし・期限切れ・動きなし・遅れ気味・ブロック中・閉じ忘れ。判定は checks.js の checks）、
 // 下に開始〜期限の横棒を並べる。注意の種類を選ぶと、上にその項目と理由が出て、下では当たらない行が薄くなる
 // （開いた直後は薄くしない。同じボタンをもう一度押すと、薄くするのをやめる）。
 // 下は親子の並び: 親イシューの下に子を字下げする。期限の無いものも棒なしで出す。
 // 子を持つ行は、行頭の三角でたたんだり開いたりできる（たたんだ行は覚えておく）。
 // 列の見出し「タイトル」の左の三角は、全部まとめての開閉。
 //
-// - どのプロジェクトを出すかは、開いたときのスペースのフォルダで決まる（data.js の scope）。
+// - どのプロジェクトを出すかは、開いたときのスペースのフォルダで決まる（projects.js の scope）。
 //   プロジェクトが名指ししているフォルダならそのプロジェクトだけ、それ以外（Private など）は全部。
 //   複数出しているときは、見出しのボタンで 1 つに絞れる（開き直すと「すべて」に戻る）。
 // - プロジェクトの一覧・日付のフィールド名・絞り込みは ~/.config/herdr-timeline.json に書く
@@ -19,7 +19,12 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, settings, home, exec, focused, shared, readTextFile, checking } from "herdr";
-import { args, page, shape, scope, folderName, split, span, scale, bar, period, today, checks, tree, label } from "./data.js";
+import { today, period } from "./dates.js";
+import { args, page, shape } from "./github.js";
+import { scope, folderName, label } from "./projects.js";
+import { checks } from "./checks.js";
+import { tree } from "./tree.js";
+import { span, scale, bar } from "./axis.js";
 
 const CONFIG = () => `${home()}/.config/herdr-timeline.json`;
 const PROSE = "Hiragino Sans"; // 既定の UI 書体は日本語を持たない
@@ -29,7 +34,7 @@ const infoWidth = (inner) => Math.round(Math.min(560, Math.max(340, inner * 0.26
 const DATE_W = 132;  // 「26/12/01 – 26/12/19」の欄
 const COL_MIN = 460; // 「注意」の一覧の、列の最小幅
 const LIST_MAX = 8;  // 「注意」の一覧の高さの上限（行数）。超えたら、その中でスクロールする
-const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]]; // 中身は data.js の span
+const RANGES = [["1m", "1か月"], ["3m", "3か月"], ["6m", "半年"], ["1y", "1年"], ["all", "全期間"]]; // 中身は axis.js の span
 const STORE_RANGE = "timeline.months";
 const STORE_FOLDED = "timeline.folded"; // たたんだ行（イシューの ID の並び）
 const OLD_RANGES = { 3: "3m", 6: "6m", 0: "all" }; // 前は月数で覚えていた
@@ -66,7 +71,7 @@ export default class Timeline extends View {
     this.errors = {};          // プロジェクトの名前 → 読めなかった理由
     this.loading = new Set();
     this.problem = null;       // 設定が読めないとき
-    this.limits = {};          // 判定のしきい値（設定の limits。無ければ data.js の既定）
+    this.limits = {};          // 判定のしきい値（設定の limits。無ければ checks.js の既定）
     this.daysOff = [];         // 祝日ではない休みの日（設定の daysOff）
     this.pick = "undated";     // 上に出している注意の種類
     this.only = null;          // 1 つに絞っているプロジェクトの名前（null は、出せるもの全部）
@@ -268,7 +273,7 @@ export default class Timeline extends View {
     return this.option(t, id, on, pick, [div().font_family(PROSE).text_size(11.5).text_color(on ? t.foreground : t.muted).child(label)]);
   }
 
-  // 横軸の見出し。上の段に年月、下の段に日の数字（GitHub のロードマップと同じ形。中身は data.js の scale）。
+  // 横軸の見出し。上の段に年月、下の段に日の数字（GitHub のロードマップと同じ形。中身は axis.js の scale）。
   // 月の頭の線は見出しの中まで伸ばし、年月の文字の左に付ける。日の数字は後ろを塗って、線の上に載せる。
   // 今日は文字で書かず、数字の色と、見出しの下の線に載せた点（rows が描く）で示す。休みの日の数字は薄くする。
   // スクロールしても動かないよう、行の外に置く
@@ -292,7 +297,7 @@ export default class Timeline extends View {
             .when(d.today, (el) => el.font_semibold()).child(d.label)))));
   }
 
-  // 「26/12/01 – 26/12/19」（data.js の period）。入っていない日付は「？」を目立つ色で出す。
+  // 「26/12/01 – 26/12/19」（dates.js の period）。入っていない日付は「？」を目立つ色で出す。
   // 期限を過ぎていれば期限を赤くする。
   // 閉じた親は、入っている日付をそのまま出す（入れ忘れや期限切れとしては扱わない）。
   // 開いているが自分の担当ではない親は、空けておく
@@ -395,13 +400,12 @@ export default class Timeline extends View {
     if (!this.projects) return root;
 
     const items = this.projects.filter((p) => !this.only || p.name === this.only).flatMap((p) => this.items[p.name] ?? []);
-    const { dated } = split(items);
     // プロジェクトの名前の列は、2 つ以上を混ぜて出しているときだけ出す（1 つに絞っているときは、どの行も同じ名前なので出さない）
     const many = this.projects.length > 1 && !this.only;
     const inner = (this.width || 1200) - PAD * 2;
     this.infoW = infoWidth(inner);
     const chart = Math.max(120, inner - this.infoW - DATE_W - 12);
-    const range = span(dated, today(), this.months);
+    const range = span(items, today(), this.months);
     const axis = scale(range, chart, this.daysOff);
     const all = checks(items, today(), this.limits);
     const picked = all.find((c) => c.key === this.pick) ?? all[0];
