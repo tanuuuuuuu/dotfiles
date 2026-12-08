@@ -131,7 +131,7 @@ export function dates(view, t, row) {
 
 // 日付を打つ入力欄（View の field。1 つを使い回す）。下線だけの枠で、日付の場所にそのまま収める。
 // 打ったものが保存できない形（typing.bad）のあいだは、下線を赤くする。
-// Enter は View の enter（field の submit）。欄の外を押すか Esc で、何も変えずにやめる。欄の中で押したものは、行へ通さない。
+// Enter は View の enter（field の submit）。欄の外を押すか Esc（View の key）で、何も変えずにやめる。欄の中で押したものは、行へ通さない。
 // 期限は、場所の幅いっぱいの欄（表示も左寄せなので、文字は動かない）。
 // 開始日は表示が右寄せだが、入力欄の文字は左寄せにしかならないので、欄そのものを文字の幅にして右に寄せる:
 // いま打ってある文字（typing.text）を見えない文字として置いて幅を決め、その上に入力欄を重ねる。
@@ -139,12 +139,7 @@ export function dates(view, t, row) {
 function field(view, t, typing) {
   const frame = (el) => el.id("date-field").h(FIELD_H).flex_none().border_b_1().border_color(typing.bad ? colors(t).error : t.accent)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_mouse_down_out((_e, cx) => view.stopTyping(cx))
-    .on_key_down((e, cx) => {
-      if (e.key !== "escape") return;
-      cx.stop_propagation();
-      view.stopTyping(cx);
-    });
+    .on_mouse_down_out((_e, cx) => view.stopTyping(cx));
   const input = Input.new(view.field).size_full().text_size(FONT.medium).text_color(t.foreground);
   if (typing.which === "end") return frame(h_flex().w(END_W)).child(input);
   return h_flex().w(END_W).h(FIELD_H).flex_none().justify_end()

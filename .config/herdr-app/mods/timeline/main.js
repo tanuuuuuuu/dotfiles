@@ -33,7 +33,7 @@
 // 見本のデータ（herdr-app check 用）は sample.js。
 import { View } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
-import { theme, settings, home, exec, focused, shared, readTextFile, checking } from "herdr";
+import { theme, settings, home, exec, focused, shared, props, closeOverlay, readTextFile, checking } from "herdr";
 import { today, period, typedDate } from "./dates.js";
 import { args, page, shape, saveArgs } from "./github.js";
 import { scope, folderName } from "./projects.js";
@@ -53,6 +53,9 @@ const zoom = () => Number(settings()?.zoom) || 1; // マウスの位置と画面
 
 export default class Timeline extends View {
   init(_props, cx) {
+    // この画面のキーボードの受け口。根元に付けておくと、入力欄で押した Esc が、Herdr（画面ごと閉じる）より先にここへ届く
+    // （render の on_key_down。受け口が無いと、Herdr の側が先に受け取って閉じてしまう）
+    this.keys = cx.focus_handle();
     this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・項目の控え）
     this.avatars = avatars();  // 担当者のアバター画像（「担当」の列の丸アイコン）
     this.folder = folderName(shared("space-folders")?.[""], focused()?.space);
@@ -255,11 +258,24 @@ export default class Timeline extends View {
     cx.timer.after(50, () => { if (this.typing) this.field.focus(); }); // 欄が描かれてから、もう一度（描く前の指示は効かないことがある）
   }
 
-  // 打つのをやめる（何も変えない）。入力欄の外を押したとき、Esc を押したとき
+  // 打つのをやめる（何も変えない）。入力欄の外を押したとき、Esc を押したとき。
+  // 入力欄が消えるので、キーボードはこの画面の受け口に戻す（次の Esc は、いつもどおり画面を閉じる）
   stopTyping(cx) {
     if (!this.typing) return;
     this.typing = null;
+    this.keys.focus();
     cx.notify();
+  }
+
+  // キーを押したとき: 日付を打っている最中の Esc は、打つのをやめるだけにする（画面は閉じない）。
+  // 打っていないときの Esc は、いつもどおり画面を閉じる（受け口を持つと Esc はここで受けることになるので、自分で閉じる。
+  // 同梱の agent-usage と同じ作り）。ほかのキーは何もしない
+  key(e, cx) {
+    if (e.key !== "escape") return;
+    const overlay = props()?.overlay;
+    if (!this.typing && !overlay) return; // 閉じる相手が分からなければ、Herdr に任せる
+    cx.stop_propagation();
+    if (this.typing) this.stopTyping(cx); else closeOverlay(overlay);
   }
 
   // 入力欄で Enter を押したとき: 打った日付を保存する。空なら、その日付だけを消す。
@@ -273,6 +289,7 @@ export default class Timeline extends View {
       return cx.notify();
     }
     this.typing = null;
+    this.keys.focus();
     cx.notify();
     this.save(w.project, w.id, dates, cx);
   }
@@ -317,6 +334,7 @@ export default class Timeline extends View {
   render() {
     const t = theme();
     const root = v_flex().id("timeline").relative().size_full().min_h(0).p(PAD).gap(6).bg(t.popover).text_color(t.foreground).text_size(FONT.body)
+      .track_focus(this.keys).on_key_down((e, cx) => this.key(e, cx))
       .on_size_change((size, cx) => this.resize(size, cx))
       .on_window_mouse_move((e, cx) => this.pull(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.drop(cx));
