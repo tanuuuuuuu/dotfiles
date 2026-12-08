@@ -40,6 +40,10 @@ import { header, footer } from "./ui/frame.js";
 const SCRIPT = () => `${appHome()}/mods/annotate/transcript.py`;
 const PAGE = 80;        // 最初に読む発言の数。「前を読む」でこの数ずつ増やす
 const POLL_MS = 2500;   // 開いている間、会話を取り込み直す間隔
+const SETTLE_MS = 40;   // いちばん下まで送っている間、位置を確かめ直す間隔
+const SHOW_AFTER = 3;   // 開いた直後: 端にいる状態がこの回数続いたら、会話を見せる
+const STOP_AFTER = 15;  // 端にいる状態がこの回数続いたら（もう伸びない）、送るのをやめる
+const GIVE_UP = 120;    // 端に着かないまま、この回数で諦める
 
 export default class Annotate extends View {
   init(given, cx) {
@@ -67,7 +71,10 @@ export default class Annotate extends View {
       inline: this.draft("inline", "コメント（Enter で追加、Shift+Enter で改行）", 8),
       note: this.draft("note", "全体へのコメント（Enter で追加、Shift+Enter で改行）", 6),
     };
-    this.toBottom = false; // 開いた直後、いちばん新しい発言の位置まで送っている最中
+    this.toBottom = false; // いちばん新しい発言の位置まで送っている最中（toEnd）
+    // 開いた直後、いちばん新しい発言の位置に着くまで会話を隠しておく。会話は上から描かれるので、隠さないと、
+    // いちばん上（古い発言）が一瞬見えてから下へ飛んで、ちらつく
+    this.arriving = true;
     // herdr-app check のときは見本を出す（sample.js）。会話の読み込み・タイマー・命令の待ち受けは始めない
     if (checking()) {
       this.loaded = true;
@@ -80,20 +87,31 @@ export default class Annotate extends View {
     this.load(cx, true);
     // 開いている間は、会話を自動で取り込む（ウィンドウが見えていないときは休む）
     cx.timer.every(POLL_MS, (cx) => { if (appWindow()?.visible !== false) this.load(cx, false); });
-    // 開いたときは、いちばん新しい発言が見える位置から始める。
-    // 文章の高さは描いてみるまで決まらず、描くたびに全体の高さが伸びるので、1 回の指示では途中で止まる。
-    // 「端にいる」状態が続く（もう伸びない）まで繰り返してからやめる。人がスクロールしたときも、そこでやめる
-    let tries = 0, steady = 0;
-    cx.timer.every(120, (cx) => {
-      if (!this.toBottom) { tries = 0; steady = 0; return; }
-      steady = this.atEnd(1) ? steady + 1 : 0;
-      if (steady >= 5 || ++tries > 40) { this.toBottom = false; return; }
-      this.scroll.scroll_to_item(this.items.length + 2);
-      cx.notify();
-    });
     // キーに割り当てられる命令: annotate.clear（すべて消す）。送信は命令にしていない（ボタンだけ）
     cx.spawn(async (cx) => {
       for (;;) if (await nextCommand() === "clear") this.clear(cx);
+    });
+  }
+
+  // いちばん新しい発言（会話のいちばん下）が見える位置まで送る。開いたとき、いちばん下を見ている間に発言が増えたとき、
+  // 全体へのコメントを確定したときに呼ぶ。
+  // 文章の高さは描いてみるまで決まらず、描くたびに全体の高さが伸びるので、1 回の指示では途中で止まる。
+  // 「端にいる」状態が続く（もう伸びない）まで繰り返してからやめる。人がスクロールしたときも、そこでやめる。
+  // 開いた直後は、端に着くまで会話を隠してある（arriving）。着いたら見せる
+  toEnd(cx) {
+    if (this.toBottom) return; // もう送っている最中
+    this.toBottom = true;
+    cx.spawn(async (cx) => {
+      for (let tries = 0, steady = 0; this.toBottom && tries < GIVE_UP && steady < STOP_AFTER; tries++) {
+        this.scroll.scroll_to_item(this.items.length + 2);
+        cx.notify();
+        await cx.sleep(SETTLE_MS);
+        steady = this.atEnd(1) ? steady + 1 : 0;
+        if (steady >= SHOW_AFTER) this.arriving = false;
+      }
+      this.toBottom = false;
+      this.arriving = false; // 着かなくても、隠したままにはしない
+      cx.notify();
     });
   }
 
@@ -133,7 +151,7 @@ export default class Annotate extends View {
           this.total = data.total;
           this.shown = shown;
           changed = true;
-          if ((toBottom || atEnd) && this.items.length) this.toBottom = true;
+          if ((toBottom || atEnd || this.arriving) && this.items.length) this.toEnd(cx);
         }
         if (this.error) { this.error = null; changed = true; }
       } catch (e) {
@@ -213,8 +231,7 @@ export default class Annotate extends View {
     this.save();
     if (where === "note") {
       this.reset("note");
-      this.toBottom = true; // 確定した札は会話の最後に並ぶので、見える位置まで送る
-      cx.notify();
+      this.toEnd(cx); // 確定した札は会話の最後に並ぶので、見える位置まで送る
     } else this.cancel(cx);
   }
 
@@ -344,6 +361,7 @@ export default class Annotate extends View {
       // （前が無いときも 1px の行を置くのは、この番号をずらさないため）
       .child(v_flex().id("annotate-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .on_scroll_wheel(() => { this.toBottom = false; })
+        .when(this.arriving, (el) => el.opacity(0)) // 開いた直後は、いちばん下に着くまで見せない（場所は取るので、高さは決まっていく）
         .px(PAGE_PAD).pt(16).gap(TALK_GAP) // 下の余白は、最後に置く空の行が持つ（端に着いたかどうかを、その行が見えたかで判定するため）
         .child(rest > 0 ? button(t, "more", `前の発言を読む（残り ${rest}）`, (cx) => this.earlier(cx)) : div().h(1))
         .children(this.items.map((i, n) => i.role === "user"
