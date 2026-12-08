@@ -51,6 +51,7 @@ export const MARK = 8;        // 状態の印（丸）の直径
 export const RING = 1.5;      // 枠だけの印・枠だけの棒の、線の太さ
 export const EDGE = 1;        // 横棒の縁の線の太さ
 export const BAR_INSET = 7;   // 横棒の上と下の空き（棒の高さは ROW から両側を引いたもの）
+export const SCROLL_W = 12;   // 縦のスクロールバーの通り道の幅（棒に被らないよう、行の右の外側に取る）
 export const CORNER = 16;     // 右上の角に置く更新の表示の、上と右の空き
 export const AXIS_H = 42;     // 横軸の見出しの高さ（月の名前と日の数字の 2 段）
 export const DAY_W = 28;      // 日の数字を入れる箱の幅（数字はその中央に置く）

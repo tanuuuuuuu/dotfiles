@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { period } from "../dates.js";
 import {
   PROSE, FONT, ROW, DATE_W, END_W, CHART_GAP, INFO_PAD, INFO_GAP, PROJECT_W, INDENT, FOLD_W, FOLD_H, FOLD_GAP, ARROW,
-  MARK, RING, EDGE, BAR_INSET, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
+  MARK, RING, EDGE, BAR_INSET, SCROLL_W, AXIS_H, DAY_W, TODAY_LINE, TODAY_DOT, RADIUS, colors,
 } from "../look.js";
 import { clickable } from "./controls.js";
 
@@ -139,12 +139,14 @@ export function rows(view, t, p) {
     .children(s.bands.map((b) => div().absolute().left(b.x).top(0).w(b.width).h_full().bg(c.off)))
     .children(s.lines.map((x) => div().absolute().left(x).top(0).w(1).h_full().bg(t.border)))
     .child(div().absolute().left(s.today - TODAY_LINE / 2).top(0).w(TODAY_LINE).h_full().bg(c.today));
-  return div().relative().flex_1().min_h(0)
+  // スクロールする場所は、右へ SCROLL_W だけ広げる（画面の縁の空きの中へ）。行そのものの幅は変えないので、
+  // スクロールバーは棒の右の外側を通り、棒には被らない
+  return div().relative().flex_1().min_h(0).mr(-SCROLL_W)
     .child(back)
     // 今日の点。見出しの下の線に載せる（この箱の上にはみ出して描く）
     .child(div().absolute().left(box.left + s.today - TODAY_DOT / 2).top(-4).w(TODAY_DOT).h(TODAY_DOT).rounded(4).bg(c.today))
     .child(div().id("timeline-rows").size_full().overflow_y_scrollbar()
-      .child(v_flex().w_full().pb(8).children(p.rows.map((row) =>
+      .child(v_flex().w_full().pb(8).pr(SCROLL_W).children(p.rows.map((row) =>
         clickable(view, t, `row-${row.item.id}`, row.item, h_flex().h(ROW).items_center()
           .when(row.faded, (el) => el.opacity(0.3))
           .child(div().w(box.info).flex_none().px(INFO_PAD).child(info(view, t, row.item, row.state, p.many, null, row)))
