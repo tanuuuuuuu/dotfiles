@@ -5,7 +5,7 @@
 //   blocks      1 つの返事を、文章・表・札・コメント欄の並びにする（描くのは ui/talk.js）
 //   notes       会話のいちばん下に並べる、全体へのコメントの札
 //   widened     吹き出しの幅を決め打ちにするか
-//   tailed      吹き出しにしっぽを付けるか
+//   tailed / follows  吹き出しにしっぽを付けるか、同じ話し手の発言のすぐ後か
 import { isNote } from "./compose.js";
 import { cuts, pieces, tables, sections } from "./split.js";
 
@@ -90,3 +90,6 @@ export const widened = (text) => text.trim().includes("\n");
 // 同じ話し手の発言が続くときは、いちばん下の 1 つだけに付ける（本人の指定。全部に付けると、しっぽが縦に並んでうるさい）。
 // つまり、次の発言が別の話し手のものか、最後の発言のとき
 export const tailed = (items, n) => items[n + 1]?.role !== items[n].role;
+
+// 同じ話し手の発言のすぐ後に続く発言か（続くものどうしは、吹き出しの間を少し詰める: look.js の CHAIN_GAP）
+export const follows = (items, n) => n > 0 && items[n - 1].role === items[n].role;

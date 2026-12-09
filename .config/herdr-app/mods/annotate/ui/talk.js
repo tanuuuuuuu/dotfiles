@@ -6,18 +6,21 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, Scrollbar } from "gpui-base";
 import { widened } from "../model.js";
-import { PROSE, FONT, CELL_PX, CELL_PY, CELL_H, MINE_PAD, REPLY_PAD, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
+import { PROSE, FONT, CELL_PX, CELL_PY, CELL_H, MINE_PAD, REPLY_PAD, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, TALK_GAP, CHAIN_GAP, RADIUS } from "../look.js";
 import { card, box } from "./comment.js";
 
 // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
 // 自分の発言にはコメントを付けない。吹き出しは文字の幅まで縮み、長いときは MINE_W で折り返す。
 // 「自分の発言 → それへの返答すべて」が 1 組。組の頭は、前の組から少し離す（n は会話の中の番号）。
-// tailed は、しっぽを付けるか（model.js の tailed。同じ話し手が続くときは、いちばん下の 1 つだけ）
-export function mine(t, item, n, tailed) {
+// tailed は、しっぽを付けるか（model.js の tailed。同じ話し手が続くときは、いちばん下の 1 つだけ）。
+// follows は、同じ話し手の発言のすぐ後か（model.js の follows。前の吹き出しとの間を CHAIN_GAP に詰める。
+// 会話の欄は発言の間を TALK_GAP で空けるので、その差だけ上へ寄せる）
+export function mine(t, item, n, tailed, follows) {
   const color = t.accent + "55";
   return v_flex().relative().self_end().max_w(MINE_W).gap(2).px(MINE_PAD[0]).py(MINE_PAD[1]).rounded(RADIUS.bubble).bg(color)
     .text_size(FONT.body).text_color(t.foreground)
-    .when(n > 0, (e) => e.mt(8))
+    .when(n > 0 && !follows, (e) => e.mt(8))
+    .when(follows, (e) => e.mt(CHAIN_GAP - TALK_GAP))
     .children(item.text.split("\n").map((line) => div().child(line || " ")))
     .when(tailed, (e) => e.mb(TAIL_GAP).child(tail("right", color)));
 }
@@ -32,8 +35,8 @@ function tail(side, color) {
 
 // エージェントの返事。発言を、コメントやコメント欄を差し込む位置で分けて描く。
 // shape は model.js の blocks が返す { marks, pending, rows }。draft はインラインのコメントの書きかけ（コメント欄に使う）。
-// tailed は、しっぽを付けるか（mine と同じ）
-export function reply(t, item, shape, draft, on, tailed) {
+// tailed と follows は、mine と同じ
+export function reply(t, item, shape, draft, on, tailed, follows) {
   const { marks, pending, rows } = shape;
   // 左の吹き出し。1 行だけの返事は文字の幅まで縮める（長ければ REPLY_W で折り返す）。
   // 2 行以上ある返事は、はじめから幅を REPLY_W に決める（なぜかは model.js の widened）。
@@ -41,6 +44,7 @@ export function reply(t, item, shape, draft, on, tailed) {
   // （文章の 1 行が長くなりすぎないように。表は、折り返さないぶん場所が要る）
   const wide = widened(item.text);
   return v_flex().relative().self_start().items_start().gap(8).px(REPLY_PAD[0]).py(REPLY_PAD[1]).rounded(RADIUS.bubble).bg(t.raised)
+    .when(follows, (e) => e.mt(CHAIN_GAP - TALK_GAP))
     .when(!wide, (e) => e.max_w(REPLY_W))
     .when(wide, (e) => e.min_w(REPLY_W).max_w_full())
     .children(rows.map((row) => {

@@ -18,6 +18,7 @@ export const PAD = 20;        // 上の題名の行と、下に固定する行�
 export const HEAD_H = 48;     // 上の題名の行の高さ
 export const PAGE_PAD = 24;   // 会話の欄の左右の空き
 export const TALK_GAP = 14;   // 会話の欄の中の、発言の間
+export const CHAIN_GAP = 10;  // 同じ話し手の発言が続くときの、吹き出しの間（ひとまとまりに見えるよう、TALK_GAP より少し詰める）
 export const BUTTON_H = 28;   // ボタンの高さ
 export const SEND_W = 140;    // 「まとめて送信」ボタンの幅
 export const SEND_H = 32;     // 「まとめて送信」ボタンの高さ

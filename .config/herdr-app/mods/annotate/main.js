@@ -27,7 +27,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, TextareaState, ScrollHandle } from "gpui-base";
 import { theme, appHome, exec, hc, focused, props, closeOverlay, checking, nextCommand, pickFiles, window as appWindow } from "herdr";
 import { compose, isNote } from "./compose.js";
-import { shownOf, typed, drafted, committed, removed, blocks, notes, tailed } from "./model.js";
+import { shownOf, typed, drafted, committed, removed, blocks, notes, tailed, follows } from "./model.js";
 import { store } from "./store.js";
 import { imagePath, copyIn, fromClipboard } from "./images.js";
 import { PAGE_PAD, TALK_GAP } from "./look.js";
@@ -365,8 +365,8 @@ export default class Annotate extends View {
         .px(PAGE_PAD).pt(16).gap(TALK_GAP) // 下の余白は、最後に置く空の行が持つ（端に着いたかどうかを、その行が見えたかで判定するため）
         .child(rest > 0 ? button(t, "more", `前の発言を読む（残り ${rest}）`, (cx) => this.earlier(cx)) : div().h(1))
         .children(this.items.map((i, n) => i.role === "user"
-          ? mine(t, i, n, tailed(this.items, n))
-          : reply(t, i, blocks(i, this.comments, this.drafts.inline.editing, this.pending), this.drafts.inline, on, tailed(this.items, n))))
+          ? mine(t, i, n, tailed(this.items, n), follows(this.items, n))
+          : reply(t, i, blocks(i, this.comments, this.drafts.inline.editing, this.pending), this.drafts.inline, on, tailed(this.items, n), follows(this.items, n))))
         .child(overall(t, notes(this.comments, this.drafts.note.editing), this.drafts.note, on))
         .child(div().h(16).flex_none()))
       .child(footer(t, this.comments.length, this.error, this.sending, on));

@@ -1,7 +1,7 @@
 // node --test model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, tailed } from "./model.js";
+import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, tailed, follows } from "./model.js";
 
 const item = (id, text) => ({ id, role: "assistant", text });
 // 発言 it の中の文字 quote へのコメント
@@ -100,4 +100,6 @@ test("2 行以上ある返事は、吹き出しの幅を決め打ちにする", 
 test("しっぽは、同じ話し手の発言が続くうちの、いちばん下の 1 つだけに付ける", () => {
   const items = ["user", "assistant", "assistant", "assistant", "user", "user", "assistant"].map((role) => ({ role }));
   assert.deepEqual(items.map((_, n) => tailed(items, n)), [true, false, false, true, false, true, true]);
+  // 同じ話し手のすぐ後に続く発言（吹き出しの間を詰める）は、その裏返し: 続きの 2 つ目から
+  assert.deepEqual(items.map((_, n) => follows(items, n)), [false, false, true, true, false, true, false]);
 });
