@@ -111,6 +111,9 @@ export const SHEET = [
     k("集計し直す", "r"),
     k("プロジェクト名を隠す／出す", "h"),
   ]],
+  ["GitHub プロジェクトの中", [
+    k("GitHub から読み直す", "r"),
+  ]],
   ["Annotate の中", [
     k("コメントを追加", "enter"),
     k("改行", "shift-enter"),

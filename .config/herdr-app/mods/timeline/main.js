@@ -15,7 +15,7 @@
 //   判定のしきい値（何日で「動きなし」か、など）も同じファイルの limits で変えられる。
 //   祝日ではない休み（年末年始など）は daysOff に書く: "12-29" は毎年その日、"2027-08-13" はその日だけ。
 // - 読むのは gh（本人のログイン）。前回の結果を覚えておいてすぐ出し、開くたびに裏で読み直す。
-//   右上のボタン（いつの時点のデータか＋更新の印）を押すと、その場で読み直す。
+//   右上のボタン（いつの時点のデータか＋更新の印）を押すか、R キーを押すと、その場で読み直す。
 // - タイムラインの行は、題名を押すと、そのイシューを普段のブラウザで開く（注意の一覧は、行のどこを押しても開く）。
 // - 自分の担当の行は、棒を引いて日付を変えられる（タスクも親も。たたんだ親は除く）: 右端 = 期限、左端 = 開始日、中 = 期間ごとずらす。
 //   棒の無い行（期限なし）は、棒の場所を引くと、押した日から離した日までが開始日と期限に入る。
@@ -54,8 +54,10 @@ const zoom = () => Number(settings()?.zoom) || 1; // マウスの位置と画面
 export default class Timeline extends View {
   init(_props, cx) {
     // この画面のキーボードの受け口。根元に付けておくと、入力欄で押した Esc が、Herdr（画面ごと閉じる）より先にここへ届く
-    // （render の on_key_down。受け口が無いと、Herdr の側が先に受け取って閉じてしまう）
+    // （render の on_key_down。受け口が無いと、Herdr の側が先に受け取って閉じてしまう）。
+    // 開いたときからキーボードをここに向けておく（R で読み直せるように。向けないと、キーが届かない）
     this.keys = cx.focus_handle();
+    this.keys.focus();
     this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・項目の控え）
     this.avatars = avatars();  // 担当者のアバター画像（「担当」の列の丸アイコン）
     this.folder = folderName(shared("space-folders")?.[""], focused()?.space);
@@ -92,6 +94,7 @@ export default class Timeline extends View {
       for (const p of SAMPLE.projects) this.items[p.name] = SAMPLE.items.filter((i) => i.project === p.name);
       return;
     }
+    cx.timer.after(300, () => { if (!this.typing) this.keys.focus(); }); // 開いた直後はアプリがキーボードを持ち直すので、もう一度
     cx.spawn(async (cx) => {
       try {
         const text = await readTextFile(CONFIG());
@@ -288,13 +291,21 @@ export default class Timeline extends View {
 
   // キーを押したとき: 日付を打っている最中の Esc は、打つのをやめるだけにする（画面は閉じない）。
   // 打っていないときの Esc は、いつもどおり画面を閉じる（受け口を持つと Esc はここで受けることになるので、自分で閉じる。
-  // 同梱の agent-usage と同じ作り）。ほかのキーは何もしない
+  // 同梱の agent-usage と同じ作り）
   key(e, cx) {
-    if (e.key !== "escape") return;
-    const overlay = props()?.overlay;
-    if (!this.typing && !overlay) return; // 閉じる相手が分からなければ、Herdr に任せる
+    if (e.key === "escape") {
+      const overlay = props()?.overlay;
+      if (!this.typing && !overlay) return; // 閉じる相手が分からなければ、Herdr に任せる
+      cx.stop_propagation();
+      if (this.typing) this.stopTyping(cx); else closeOverlay(overlay);
+      return;
+    }
+    // R だけを押したとき: GitHub から読み直す（右上の更新の印と同じ）。
+    // 日付を打っている最中と、ほかのキーと一緒のとき（cmd-shift-r は、この画面の開け閉め）は何もしない
+    const m = e.modifiers ?? {};
+    if (e.key !== "r" || this.typing || m.control || m.alt || m.platform || m.shift) return;
     cx.stop_propagation();
-    if (this.typing) this.stopTyping(cx); else closeOverlay(overlay);
+    this.reload(cx);
   }
 
   // 入力欄で Enter を押したとき: 打った日付を保存する。空なら、その日付だけを消す。

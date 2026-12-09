@@ -31,7 +31,7 @@ export function refresh(view, t) {
   // 文字は印の箱（BOX）の中央にあるので、箱を少し上へずらして、文字の上の空きを右の空き（CORNER）にそろえる
   return h_flex().absolute().right(CORNER).top(CORNER - (BOX - TEXT) / 2).gap(4).items_center()
     .child(div().id("reload").w(BOX).h(BOX).flex().items_center().justify_center().rounded(RADIUS.button).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip("GitHub から読み直す").on_click((_e, cx) => view.reload(cx))
+      .hover((s) => s.bg(t.hover)).tooltip("GitHub から読み直す（R）").on_click((_e, cx) => view.reload(cx))
       .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(ICON).text_color(t.muted).spin(900) : svg("mods/timeline/refresh.svg").size(ICON).text_color(t.muted)))
     .child(div().font_family(PROSE).text_size(TEXT).text_color(t.dim).child(when));
 }
