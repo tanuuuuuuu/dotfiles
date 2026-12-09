@@ -27,18 +27,17 @@ export const ICON = 22;       // 札の見出しに置く、印のボタンの�
 export const THUMB = 64;      // 付けた画像の表示の大きさ
 // 画像の置き場の高さ。全体へのコメントの欄では、付けた画像もこの大きさにする（画像を付けても欄の高さが変わらないよう、そろえる）
 export const DROP_H = 40;
-// 表のセルの余白。本文より行が間延びしないよう、狭くしてある（上下 4px で、1 行がおよそ 27px）
-export const CELL_PX = 8;     // 左右
-export const CELL_PY = 4;     // 上下
-// 表の短い中身（数字や単語）を折り返さないための、列の幅の下限。
-// 列の幅の比（split.js の weights。半角 1 文字が 1）で CELL_FLOOR までの中身は、1 行に収まる幅を必ず取る
-export const CELL_FLOOR = 6;
-export const CELL_UNIT = 8.5; // 比の 1 を何 px と見積もるか（セルの文字 12px の数字 1 文字がおよそ 7.8px。FONT.cell を変えたら直す）
+// 表のセル。本文より行が間延びしないよう、余白は狭くしてある
+export const CELL_PX = 8;     // 左右の余白
+export const CELL_PY = 4;     // 上下の余白
+export const CELL_H = 27;     // 高さ（1 行ぶん。上下の余白と、行を区切る線を含む。FONT.cell を変えたら直す）
 // 吹き出しの内側の余白（左右, 上下）。返事は長い文章や表が入るので、自分の発言より少し広くする
 export const MINE_PAD = [14, 10];
 export const REPLY_PAD = [16, 14];
-export const MINE_W = "70%";  // 自分の発言の吹き出しの、いちばん広いときの幅（会話の欄に対する割合）
-export const REPLY_W = "75%"; // エージェントの返事の吹き出しの、いちばん広いときの幅
+// 吹き出しの幅（px）。画面の幅（mod.json の overlay.width）を広げても、文章の 1 行が長くなりすぎないよう、割合ではなく px で決める。
+// 画面の幅が 1080 だったころの幅（自分 722・返事 774）の 1.2 倍（本人の指定）
+export const MINE_W = 866;    // 自分の発言の吹き出しの、いちばん広いときの幅
+export const REPLY_W = 929;   // エージェントの返事の吹き出しの幅（広い表があるときだけ、これより広がる: ui/talk.js の reply）
 // 吹き出しのしっぽ（マンガの吹き出しと同じく、下の辺から下へ出す小さな三角。本人が 5 案から選んだ形）。
 // 大きさは tail-left.svg / tail-right.svg の形と同じ比にする
 export const TAIL_W = 12;

@@ -1,8 +1,7 @@
 // node --test model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, cellMin, tailed } from "./model.js";
-import { CELL_PX, CELL_FLOOR, CELL_UNIT } from "./look.js";
+import { shownOf, typed, drafted, committed, removed, blocks, notes, widened, tailed } from "./model.js";
 
 const item = (id, text) => ({ id, role: "assistant", text });
 // 発言 it の中の文字 quote へのコメント
@@ -92,15 +91,10 @@ test("全体へのコメントの札: 書き直している最中のものを除
   assert.deepEqual(notes([inline, a, b], a), [{ comment: b, n: 2 }]);
 });
 
-test("吹き出しの幅の決め打ちと、表のセルの幅の下限", () => {
+test("2 行以上ある返事は、吹き出しの幅を決め打ちにする", () => {
   assert.equal(widened("はい。"), false);
   assert.equal(widened("はい。\n"), false); // 末尾の改行だけなら 1 行
   assert.equal(widened("1 行目\n2 行目"), true);
-  // 左右の余白 + 線の 1px + 比 × CELL_UNIT。比は CELL_FLOOR で頭打ち（長い列は、残りの幅を分け合う）。
-  // 寸法は look.js の値で確かめる（寸法を変えても、このテストは直さなくてよい）
-  assert.equal(cellMin(4), CELL_PX * 2 + 1 + 4 * CELL_UNIT);
-  assert.equal(cellMin(CELL_FLOOR), CELL_PX * 2 + 1 + CELL_FLOOR * CELL_UNIT);
-  assert.equal(cellMin(48), cellMin(CELL_FLOOR));
 });
 
 test("しっぽは、同じ話し手の発言が続くうちの、いちばん下の 1 つだけに付ける", () => {

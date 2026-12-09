@@ -4,10 +4,9 @@
 // on は押したときに呼ぶ関数の組（main.js の actions）。ここで使うのは select（文章を選んだとき）と、
 // 返事の中に差し込む札・コメント欄が使うもの（ui/comment.js）
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView } from "gpui-base";
-import { weights } from "../split.js";
-import { widened, cellMin } from "../model.js";
-import { PROSE, FONT, CELL_PX, CELL_PY, MINE_PAD, REPLY_PAD, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
+import { v_flex, h_flex, TextView, Scrollbar } from "gpui-base";
+import { widened } from "../model.js";
+import { PROSE, FONT, CELL_PX, CELL_PY, CELL_H, MINE_PAD, REPLY_PAD, MINE_W, REPLY_W, TAIL_W, TAIL_H, TAIL_IN, TAIL_GAP, RADIUS } from "../look.js";
 import { card, box } from "./comment.js";
 
 // LINE と同じ並び: 自分の発言は右、エージェントの返事は左の吹き出し。位置と色で、誰の発言かが分かる。
@@ -37,14 +36,20 @@ function tail(side, color) {
 export function reply(t, item, shape, draft, on, tailed) {
   const { marks, pending, rows } = shape;
   // 左の吹き出し。1 行だけの返事は文字の幅まで縮める（長ければ REPLY_W で折り返す）。
-  // 2 行以上ある返事は、はじめから幅を REPLY_W に決める（なぜかは model.js の widened）
-  return v_flex().relative().self_start().max_w(REPLY_W).items_start().gap(8).px(REPLY_PAD[0]).py(REPLY_PAD[1]).rounded(RADIUS.bubble).bg(t.raised)
-    .when(widened(item.text), (e) => e.w(REPLY_W))
+  // 2 行以上ある返事は、はじめから幅を REPLY_W に決める（なぜかは model.js の widened）。
+  // 文章の幅はそこで止めて、REPLY_W より広い表があるときだけ、吹き出しを会話の欄いっぱいまで広げる
+  // （文章の 1 行が長くなりすぎないように。表は、折り返さないぶん場所が要る）
+  const wide = widened(item.text);
+  return v_flex().relative().self_start().items_start().gap(8).px(REPLY_PAD[0]).py(REPLY_PAD[1]).rounded(RADIUS.bubble).bg(t.raised)
+    .when(!wide, (e) => e.max_w(REPLY_W))
+    .when(wide, (e) => e.min_w(REPLY_W).max_w_full())
     .children(rows.map((row) => {
       // 表だけは自前で描く（table）。それ以外は文章の部品に任せる（prose）
       if (row.kind === "table") return table(t, item, row.table, marks, pending, on);
       if (row.kind === "prose") {
-        return div().w_full().font_family(PROSE).text_size(FONT.body).text_color(t.foreground)
+        return div().font_family(PROSE).text_size(FONT.body).text_color(t.foreground)
+          .when(!wide, (e) => e.w_full())
+          .when(wide, (e) => e.w(REPLY_W - REPLY_PAD[0] * 2).max_w_full())
           .child(prose(t, item, row.from, row.to, marks, pending, on));
       }
       return row.kind === "box" ? box(t, pending, draft, on) : card(t, row.comment, row.n, on);
@@ -73,23 +78,28 @@ export function prose(t, item, from, to, marks, pending, on, literal = false) {
 // 表。文章の部品が描く表は行が暗い色で塗られ、入力欄と見分けにくいので、自前で描く。
 // 行は塗らず、線で区切る。見出しの行だけ薄く色を付ける。
 // セルの中身は 1 つずつ選べる文章として描くので、表の中の文字にもコメントを付けられる。
-// 列の幅は、中身の長さ（全角は 2 と数える）に応じた比で分ける。分けるのは、セルの左右の余白を除いた残りの幅
-// （余白ごと分けると、短い列は余白だけで幅を使い切り、「880」のような短い中身まで折り返してしまう）。
-// 加えて、列ごとに幅の下限を決める（model.js の cellMin）。長い列がいくつあっても、短い列の中身は折り返さない。
-// 下限の合計が表の幅を超えるほど列が多い表（10 列以上）では、右の端が切れる。
+// セルの中身は折り返さない。列ごとに縦に並べて、列の幅は、その列でいちばん長い中身に合わせる
+// （行ごとに並べると、列の幅を前もって決める必要があるが、文字の幅を測る手段が無い）。
+// どのセルも 1 行なので、行の高さは CELL_H にそろえる（空のセルも同じ高さにして、列どうしで行がずれないように）。
+// 吹き出しに収まらない表は、枠の中で横に送る（吹き出しは、会話の欄いっぱいまで広がる: reply）。
+// 送れる場所（overflow_x_scroll）の上に、スクロールバーを重ねて置く。overflow_x_scrollbar は使わない
+// （枠が吹き出しいっぱいに広がり、高さも狂って、あとに続く文章が隠れた）。
 // 線の色は input。吹き出しの地の色の上では、border の色だと沈んで見えないため。
 // grid は split.js が見つけた表（rows は行ごとのセルの並び。セルは発言の中の { from, to }）
 export function table(t, item, grid, marks, pending, on) {
-  const weight = weights(item.text, grid.rows);
-  return v_flex().w_full().rounded(RADIUS.button).border(1).border_color(t.input).overflow_hidden()
-    .children(grid.rows.map((row, r) => h_flex().w_full().items_stretch()
-      .when(r === 0, (e) => e.bg(t.hover))
-      .when(r > 0, (e) => e.border_t(1).border_color(t.input))
-      .children(weight.map((grow, c) => {
-        const cell = row[c];
-        return div().flex_grow(grow).flex_basis(CELL_PX * 2).min_w(cellMin(grow)).px(CELL_PX).py(CELL_PY)
-          .font_family(PROSE).text_size(FONT.cell).text_color(t.foreground)
-          .when(c > 0, (e) => e.border_l(1).border_color(t.input))
-          .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(prose(t, item, cell.from, cell.to, marks, pending, on, true)));
-      }))));
+  const columns = Math.max(...grid.rows.map((row) => row.length));
+  const name = `table-${item.id}-${grid.from}`;
+  return div().relative().flex_none().max_w_full().rounded(RADIUS.button).border(1).border_color(t.input).overflow_hidden()
+    .child(h_flex().id(name).items_start().overflow_x_scroll()
+      .children(Array.from({ length: columns }, (_, c) => v_flex().flex_none()
+        .when(c > 0, (e) => e.border_l(1).border_color(t.input))
+        .children(grid.rows.map((row, r) => {
+          const cell = row[c];
+          return div().flex_none().h(CELL_H).px(CELL_PX).py(CELL_PY).whitespace_nowrap()
+            .font_family(PROSE).text_size(FONT.cell).text_color(t.foreground)
+            .when(r === 0, (e) => e.bg(t.hover))
+            .when(r > 0, (e) => e.border_t(1).border_color(t.input))
+            .when(Boolean(cell) && cell.to > cell.from, (e) => e.child(prose(t, item, cell.from, cell.to, marks, pending, on, true)));
+        })))))
+    .child(Scrollbar.horizontal(name).absolute().inset_0());
 }

@@ -1,7 +1,7 @@
 // 実行: node --test .config/herdr-app/mods/annotate/split.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cuts, slot, pieces, tables, sections, weights } from "./split.js";
+import { cuts, slot, pieces, tables, sections } from "./split.js";
 
 const TEXT = [
   "最初の段落。",           // 0
@@ -116,13 +116,4 @@ test("文章を、表とそれ以外に分ける。つなげると元に戻る",
   const got = sections(0, DOC.length, found);
   assert.equal(got.map((s) => DOC.slice(s.from, s.to)).join(""), DOC);
   assert.deepEqual(got.map((s) => Boolean(s.table)), [false, true, false]);
-});
-
-test("表の列の幅の比は、中身の長さ（全角は 2）に下限を設けたもの", () => {
-  assert.deepEqual(weights(DOC, tables(DOC)[0].rows), [4, 17, 12]);
-});
-
-test("表の列の幅の比は、リンクの URL を数えない（画面に出る文字だけ）", () => {
-  const doc = "| 案 | 幅 |\n|---|---|\n| [A 現状](https://example.com/a/very/long/path#artboard-Main) | 880 |\n";
-  assert.deepEqual(weights(doc, tables(doc)[0].rows), [6, 4]);
 });
