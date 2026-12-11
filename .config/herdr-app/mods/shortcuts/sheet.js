@@ -56,6 +56,7 @@ export const SHEET = [
   ]],
   ["画面と表示", [
     a("サイドバーを出す／隠す", "layout.toggle:sidebar"),
+    a("右パネルを出す／隠す", "layout.toggle:panel"),
     a("コマンドパレット（半角英数にして開く）", "my-keys.palette", "app.palette"),
     a("設定", "app.settings"),
     a("レイアウトを切り替え", "layout.switch"),
