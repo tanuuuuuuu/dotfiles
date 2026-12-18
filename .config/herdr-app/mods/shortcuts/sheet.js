@@ -118,6 +118,7 @@ export const SHEET = [
   ["Annotate の中", [
     k("コメントを追加", "enter"),
     k("改行", "shift-enter"),
+    a("まとめて送信", "annotate.send"),
   ]],
   ["プロジェクト検索の中", [
     a("結果の一覧へ", "project-search.list"),

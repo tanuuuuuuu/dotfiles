@@ -12,7 +12,7 @@
 // 会話は開いている間、自動で取り込む（数秒ごとに記録を読み直し、変わっていれば描き直す）。
 // 会話のいちばん下には、どの箇所にも付けない「全体へのコメント」を書ける。インラインのコメントと同じく Enter で
 // 確定して札になり、押すと書き直せる。引用なしで、送る文章の最後に付く。
-// 送信は「まとめて送信」ボタンだけ（キーでは送らない。打っている途中で誤って送らないように）。
+// 送信は「まとめて送信」ボタンか Cmd+Enter（欄で打っている最中でも、欄の外でも効く。書きかけも含めて送る）。
 // コメント欄: Enter で追加、Shift+Enter で改行。画像は、欄の中の点線の置き場にドロップするか、置き場を押して選ぶ（貼り付けでも付く）。
 // 付けたコメントは、押すと書き直せる。書きかけはセッションごとに覚えておくので、閉じても消えない。送ったら消える。
 //
@@ -87,9 +87,13 @@ export default class Annotate extends View {
     this.load(cx, true);
     // 開いている間は、会話を自動で取り込む（ウィンドウが見えていないときは休む）
     cx.timer.every(POLL_MS, (cx) => { if (appWindow()?.visible !== false) this.load(cx, false); });
-    // キーに割り当てられる命令: annotate.clear（すべて消す）。送信は命令にしていない（ボタンだけ）
+    // キーに割り当てられる命令: annotate.send（まとめて送信。keys.json で Cmd+Enter）、annotate.clear（すべて消す）
     cx.spawn(async (cx) => {
-      for (;;) if (await nextCommand() === "clear") this.clear(cx);
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "send") this.send(cx);
+        else if (command === "clear") this.clear(cx);
+      }
     });
   }
 
@@ -184,8 +188,11 @@ export default class Annotate extends View {
   draft(where, placeholder, maxRows) {
     const field = TextareaState.new({ placeholder, rows: 1 });
     field.set_auto_grow(1, maxRows);
-    // Enter: 追加。Shift+Enter: 改行（欄がそのまま改行を入れる）
-    field.on("submit", (e, cx) => { if (!e.shift) this.commit(where, cx, true); });
+    // Enter: 追加。Shift+Enter: 改行（欄がそのまま改行を入れる）。Cmd+Enter: まとめて送信（書きかけも含める）
+    field.on("submit", (e, cx) => {
+      if (e.shift) return;
+      if (e.secondary) this.send(cx); else this.commit(where, cx, true);
+    });
     // 文字ではないものが貼られた（スクリーンショットなど）: 画像として付ける
     field.on("paste_other", (_e, cx) => this.paste(cx, where));
     return { field, images: [], editing: null };
