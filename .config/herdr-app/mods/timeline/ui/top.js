@@ -1,4 +1,4 @@
-// 画面の上の部品: 題名とプロジェクトの絞り込み（header）、右上の更新（refresh）、表示する期間の行（toolbar）、
+// 画面の上の部品: 題名・モードの切り替え・プロジェクトの絞り込み（header）、右上の更新（refresh）、表示する期間の行（toolbar）、
 // 読めなかったプロジェクトの知らせ（failures）、日付を保存できなかったときの知らせ（note）。
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -8,23 +8,27 @@ import { RANGES } from "../model.js";
 import { PROSE, FONT, PAD, HEAD_H, HEAD_GAP, CORNER, NOTE_H, NOTE_TITLE_W, RADIUS, colors } from "../look.js";
 import { group, toggle, caption } from "./controls.js";
 
+// 題名の右に、モードの切り替え（プロジェクト / レビュー。Tab キーでも替わる）。
+// プロジェクトのモードでは、その右に、プロジェクトの絞り込みを置く（設定を読むまで・読めなかったときは出さない）
 export function header(view, t) {
+  const mode = (key, name) => toggle(t, `mode-${key}`, name, view.mode === key, (cx) => view.setMode(key, cx)).tooltip("Tab で切り替え");
   // 出せるプロジェクトが複数あるときだけ、絞り込みのボタンにする。1 つなら名前を出すだけ
   const pick = (key, name, only) => toggle(t, `only-${key}`, name, view.only === only, (cx) => view.narrow(only, cx));
-  const names = view.projects.length > 1
+  const names = () => (view.projects.length > 1
     ? group(t, [pick("all", "すべて", null), ...view.projects.map((p, i) => pick(i, label(p), p.name))])
-    : div().flex_none().font_family(PROSE).text_size(FONT.label).text_color(t.muted).child(label(view.projects[0]));
+    : div().flex_none().font_family(PROSE).text_size(FONT.label).text_color(t.muted).child(label(view.projects[0])));
   return h_flex().flex_none().items_center().gap(12).h(HEAD_H)
-    .child(div().font_family(PROSE).text_size(FONT.title).font_semibold().child("GitHub プロジェクト"))
-    .child(names);
+    .child(div().font_family(PROSE).text_size(FONT.title).font_semibold().child("GitHub"))
+    .child(group(t, [mode("projects", "プロジェクト"), mode("reviews", "レビュー")]))
+    .when(view.mode === "projects" && Boolean(view.projects?.length), (el) => el.child(names()));
 }
 
 // 更新のボタンと、いつの時点のデータか。画面の右上の角に、上と右の空きが同じになるよう置く（題名の行には入れない）。
-// 枠のない印だけが押せて、その右に日時を薄い文字で添える。読んでいる間は印が回るだけで、文字は変えない
-export function refresh(view, t) {
-  const busy = view.loading.size > 0;
-  const stamps = Object.values(view.at);
-  const read = stamps.length ? new Date(Math.min(...stamps)) : null;
+// 枠のない印だけが押せて、その右に日時を薄い文字で添える。読んでいる間は印が回るだけで、文字は変えない。
+// 出すのは、いまのモードの分（status は View の status: { busy, at }）
+export function refresh(view, t, status) {
+  const busy = status.busy;
+  const read = status.at ? new Date(status.at) : null;
   const two = (n) => String(n).padStart(2, "0");
   const when = read ? `${today(read).replaceAll("-", "/")} ${two(read.getHours())}:${two(read.getMinutes())} 時点` : "読み込み中";
   const BOX = 26, TEXT = FONT.small, ICON = 13;

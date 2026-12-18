@@ -1,3 +1,12 @@
+// GitHub の、自分に関わるものを見せる全体表示。2 つのモードがあり、題名の右のボタンか Tab キーで切り替える（出していたモードは覚えておく）。
+//   プロジェクト  自分が担当している GitHub Projects の項目を、期限の早い順のタイムラインで見せる（この下の説明は、こちらのモードのもの）
+//   レビュー      自分に来ているレビュー依頼と、自分が出している PR を、「次に動くのは誰か」で 2 つの段に分けて見せる:
+//                 To do = 自分が動くもの（レビューする・直す・マージする・依頼する・仕上げる）、Waiting = 相手の返事を待つもの。
+//                 どちらも待ちの長い順。「作成者 → レビュアー」の列で、自分の顔（明るい縁）が矢印の先にあれば来た依頼、根元にあれば自分の PR。
+//                 範囲は GitHub 全体（プロジェクトやフォルダでは絞らない）。見るだけで、行を押すと普段のブラウザで開く。
+//                 問い合わせと、どの段に入るかの判定は reviews.js、画面の部品は ui/reviews.js。
+//                 待ちの日数を目立たせる境目は、設定の limits.reviewWaitDays（既定は 3 日）。
+//
 // 自分が担当している GitHub Projects の項目を、期限の早い順のタイムラインで見せる全体表示。
 // 上に「注意」（期限なし・期限切れ・動きなし・遅れ気味・ブロック中・閉じ忘れ。判定は checks.js の checks）、
 // 下に開始〜期限の横棒を並べる。注意の種類を選ぶと、上にその項目と理由が出て、下では当たらない行が薄くなる
@@ -15,7 +24,7 @@
 //   判定のしきい値（何日で「動きなし」か、など）も同じファイルの limits で変えられる。
 //   祝日ではない休み（年末年始など）は daysOff に書く: "12-29" は毎年その日、"2027-08-13" はその日だけ。
 // - 読むのは gh（本人のログイン）。前回の結果を覚えておいてすぐ出し、開くたびに裏で読み直す。
-//   右上のボタン（いつの時点のデータか＋更新の印）を押すか、R キーを押すと、その場で読み直す。
+//   右上のボタン（いつの時点のデータか＋更新の印）を押すか、R キーを押すと、その場で読み直す（出しているモードの分だけ）。
 // - タイムラインの行は、題名を押すと、そのイシューを普段のブラウザで開く（注意の一覧は、行のどこを押しても開く）。
 // - 自分の担当の行は、棒を引いて日付を変えられる（タスクも親も。たたんだ親は除く）: 右端 = 期限、左端 = 開始日、中 = 期間ごとずらす。
 //   棒の無い行（期限なし）は、棒の場所を引くと、押した日から離した日までが開始日と期限に入る。
@@ -36,6 +45,7 @@ import { v_flex, InputState } from "gpui-base";
 import { theme, settings, home, exec, focused, shared, props, closeOverlay, readTextFile, checking } from "herdr";
 import { today, period } from "./dates.js";
 import { args, page, shape, saveArgs, failure } from "./github.js";
+import { args as reviewArgs, parse as parseReviews, board } from "./reviews.js";
 import { scope, folderName } from "./projects.js";
 import { plan } from "./model.js";
 import { hold, follow, typed, changed, changeText } from "./edit.js";
@@ -47,6 +57,7 @@ import { message } from "./ui/controls.js";
 import { header, refresh, toolbar, failures, note } from "./ui/top.js";
 import { chips, listing } from "./ui/attention.js";
 import { axis, rows } from "./ui/chart.js";
+import { reviews } from "./ui/reviews.js";
 
 const CONFIG = () => `${home()}/.config/herdr-timeline.json`;
 const zoom = () => Number(settings()?.zoom) || 1; // マウスの位置と画面の幅はウィンドウの px で届くので、これで割って書く px に直す
@@ -60,6 +71,10 @@ export default class Timeline extends View {
     this.keys.focus();
     this.store = store(localStorage); // 覚えておく値（期間・たたんだ行・項目の控え）
     this.avatars = avatars();  // 担当者のアバター画像（「担当」の列の丸アイコン）
+    this.mode = this.store.mode(); // 出しているモード: projects / reviews
+    // レビューのモードの中身: 項目（reviews.js の shape）、自分（{ login, avatar }）、読んだ時刻（ms）、読めなかった理由、
+    // 読んでいる最中か、件数が多くて出していない分があるか
+    this.reviews = { items: [], me: null, at: null, error: null, loading: false, cut: false };
     this.folder = folderName(shared("space-folders")?.[""], focused()?.space);
     this.projects = null;      // 出すプロジェクト。設定を読むまで null
     this.items = {};           // プロジェクトの名前 → 項目
@@ -92,8 +107,13 @@ export default class Timeline extends View {
       this.typing = { id: "2", project: "見本 2", which: "start", text: "", bad: true }; // 期間の欄の入力欄も
       this.projects = SAMPLE.projects;
       for (const p of SAMPLE.projects) this.items[p.name] = SAMPLE.items.filter((i) => i.project === p.name);
+      Object.assign(this.reviews, SAMPLE.reviews); // レビューのモードの中身も（render が、検査のときは両方のモードを描く）
       return;
     }
+    // レビューは設定ファイルが要らないので、設定を読むのを待たずに、前回の控えを出して読み直す
+    const keptReviews = this.store.keptReviews();
+    if (keptReviews) Object.assign(this.reviews, keptReviews);
+    cx.spawn(async (cx) => this.reloadReviews(cx));
     cx.timer.after(300, () => { if (!this.typing) this.keys.focus(); }); // 開いた直後はアプリがキーボードを持ち直すので、もう一度
     cx.spawn(async (cx) => {
       try {
@@ -115,12 +135,59 @@ export default class Timeline extends View {
         if (kept?.target) this.targets[p.name] = kept.target; // 読み直しを待たずに、日付を変えられるように
       }
       this.portraits(cx);
-      this.reload(cx);
+      this.reloadProjects(cx);
     });
   }
 
-  // 出しているプロジェクトを全部読み直す。読んでいる最中にもう一度呼ばれたら、何もしない
+  // 出しているモードの分を読み直す（右上の更新の印と R キー）
   reload(cx) {
+    if (this.mode === "reviews") this.reloadReviews(cx); else this.reloadProjects(cx);
+  }
+
+  // レビューを読み直して、画面と控えに入れる。読んでいる最中にもう一度呼ばれたら、何もしない。
+  // 読めなかったら、理由を出す（前に読んだ項目は出したまま）
+  reloadReviews(cx) {
+    const r = this.reviews;
+    if (r.loading) return;
+    r.loading = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const out = await exec("gh", reviewArgs(), { timeout: 20000 });
+        if (out.code !== 0) throw new Error(failure(out));
+        const { me, items, cut } = parseReviews(JSON.parse(out.stdout));
+        Object.assign(r, { me, items, cut, at: Date.now(), error: null });
+        this.store.keepReviews({ at: r.at, me, items, cut });
+      } catch (e) {
+        r.error = String(e?.message ?? e);
+      }
+      r.loading = false;
+      cx.notify();
+      this.portraits(cx);
+    });
+  }
+
+  // モードを替えて、覚える。日付を打っている最中・棒を掴んでいる最中なら、何も変えずにやめてから替える
+  setMode(mode, cx) {
+    if (mode === this.mode) return;
+    this.stopTyping(cx);
+    this.drag = null;
+    this.mode = mode;
+    this.store.setMode(mode);
+    cx.notify();
+  }
+
+  // 右上の更新の表示に出すもの（出しているモードの分）: { busy: 読んでいる最中か, at: いつの時点のデータか（ms。まだ無ければ null） }。
+  // プロジェクトのモードで、設定を読めなかったときは null（読み直せるものが無いので、出さない）
+  status() {
+    if (this.mode === "reviews") return { busy: this.reviews.loading, at: this.reviews.at };
+    if (this.problem) return null;
+    const stamps = Object.values(this.at);
+    return { busy: this.loading.size > 0, at: stamps.length ? Math.min(...stamps) : null };
+  }
+
+  // 出しているプロジェクトを全部読み直す。読んでいる最中にもう一度呼ばれたら、何もしない
+  reloadProjects(cx) {
     if (!this.projects || this.loading.size || this.saving) return;
     for (const p of this.projects) this.loading.add(p.name);
     cx.notify();
@@ -130,9 +197,12 @@ export default class Timeline extends View {
     });
   }
 
-  // 担当者（項目と、その親）のアバター画像を用意する（前に取ってあった分が使えると分かったら、描き直す）
+  // 担当者（項目と、その親）と、レビューに出てくる人（作成者・レビュアー・自分。チームには画像が無い）のアバター画像を用意する
+  // （前に取ってあった分が使えると分かったら、描き直す）
   portraits(cx) {
-    const people = Object.values(this.items).flat().flatMap((i) => [...(i.who ?? []), ...(i.parents ?? []).flatMap((p) => p.who ?? [])]);
+    const assigned = Object.values(this.items).flat().flatMap((i) => [...(i.who ?? []), ...(i.parents ?? []).flatMap((p) => p.who ?? [])]);
+    const reviewing = [this.reviews.me, ...this.reviews.items.flatMap((i) => [i.author, ...i.reviewers])].filter((p) => p?.login && !p.team);
+    const people = [...assigned, ...reviewing];
     cx.spawn(async (cx) => { if (await this.avatars.load(people)) cx.notify(); });
   }
 
@@ -300,12 +370,12 @@ export default class Timeline extends View {
       if (this.typing) this.stopTyping(cx); else closeOverlay(overlay);
       return;
     }
-    // R だけを押したとき: GitHub から読み直す（右上の更新の印と同じ）。
+    // Tab だけを押したとき: モードを替える（題名の右のボタンと同じ）。R だけを押したとき: GitHub から読み直す（右上の更新の印と同じ）。
     // 日付を打っている最中と、ほかのキーと一緒のとき（cmd-shift-r は、この画面の開け閉め）は何もしない
     const m = e.modifiers ?? {};
-    if (e.key !== "r" || this.typing || m.control || m.alt || m.platform || m.shift) return;
+    if ((e.key !== "r" && e.key !== "tab") || this.typing || m.control || m.alt || m.platform || m.shift) return;
     cx.stop_propagation();
-    this.reload(cx);
+    if (e.key === "tab") this.setMode(this.mode === "reviews" ? "projects" : "reviews", cx); else this.reload(cx);
   }
 
   // 入力欄で Enter を押したとき: 打った日付を保存する。空なら、その日付だけを消す。
@@ -366,23 +436,37 @@ export default class Timeline extends View {
       .on_size_change((size, cx) => this.resize(size, cx))
       .on_window_mouse_move((e, cx) => this.pull(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.drop(cx));
-    if (this.problem) return root.child(message(t, "設定を読めませんでした", this.problem));
-    if (!this.projects) return root;
-
-    const p = plan(this, today());
+    const status = this.status();
+    // 検査（herdr-app check）のときは、両方のモードの中身を続けて描く（検査は開いた直後の 1 回しか描かないので）
+    const modes = checking() ? ["projects", "reviews"] : [this.mode];
     return root
       .child(header(this, t))
-      .child(refresh(this, t))
-      .children(failures(t, p.failed))
-      .when(p.blank, (el) => el.child(message(t, "読み込み中", "GitHub から自分の担当分を読んでいます")))
-      .when(!p.blank, (el) => el
-        .child(chips(this, t, p.all, p.picked))
-        .child(listing(this, t, p))
-        .child(toolbar(this, t))
-        // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
-        .child(v_flex().flex_1().min_h(0)
-          .child(axis(this, t, p))
-          .child(rows(this, t, p))))
+      .when(Boolean(status), (el) => el.child(refresh(this, t, status)))
+      .children(modes.flatMap((mode) => (mode === "reviews" ? this.reviewParts(t) : this.projectParts(t))))
       .when(Boolean(this.note), (el) => el.child(note(this, t)));
+  }
+
+  // プロジェクトのモードの中身（題名の行の下に並べる部品）
+  projectParts(t) {
+    if (this.problem) return [message(t, "設定を読めませんでした", this.problem)];
+    if (!this.projects) return [];
+    const p = plan(this, today());
+    if (p.blank) return [...failures(t, p.failed), message(t, "読み込み中", "GitHub から自分の担当分を読んでいます")];
+    return [
+      ...failures(t, p.failed),
+      chips(this, t, p.all, p.picked),
+      listing(this, t, p),
+      toolbar(this, t),
+      // 見出しと行の間は空けない（背景の帯と線を、見出しの線に付けるため）
+      v_flex().flex_1().min_h(0).child(axis(this, t, p)).child(rows(this, t, p)),
+    ];
+  }
+
+  // レビューのモードの中身。まだ 1 度も読めていなければ「読み込み中」だけ（読めなかったら、その理由だけ）
+  reviewParts(t) {
+    const r = this.reviews;
+    const failed = failures(t, r.error ? [{ name: "レビュー", error: r.error }] : []);
+    if (!r.at && !r.items.length) return r.error ? failed : [message(t, "読み込み中", "GitHub から、レビューに関わる PR を読んでいます")];
+    return [...failed, reviews(this, t, board(r.items, today(), this.limits))];
   }
 }

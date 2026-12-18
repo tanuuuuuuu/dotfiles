@@ -2,6 +2,8 @@
 // 色や寸法を変えるときは、ここだけを直す（部品の中に数字や色を直に書かない）。
 
 // 色の意味（1 色 1 意味）: 青 = 進行中 / 灰 = まだ始めていない / 緑 = 完了（閉じた親）/ 赤 = 期限切れ / 黄 = 注意（入れ忘れ・理由・件数）/ 紫 = 今日。
+// レビューのモードでも、同じ色を近い意味に当てる: 青 = レビューが進んでいる（レビューする・返事待ち）/ 緑 = 良い（承認・CI の通過・足した行）/
+// 赤 = 悪い（修正依頼・CI の失敗・消した行）/ 黄 = 注意（待ちが長い・件数・CI が実行中）。
 // 紫はテーマに無いので、GitHub の紫を直に書く。ほかはテーマの色の名前で指す
 const TODAY = "#a371f7";
 // 色 a を、下地 b に k（0〜1）だけ混ぜた、透けない色。a は "#rrggbb" か "#rrggbbaa"（透明度があれば、そのぶん薄く混ぜる）。
@@ -27,6 +29,9 @@ export function colors(t) {
     edge: t.foreground + "40", // 横棒の縁の線（控えめに輪郭を出す。どの色の棒にも同じ線）
     error: t.ansi1,         // 読めなかった・保存できなかったときの知らせ（赤だが、項目の状態ではない）
     ghost: t.foreground + "8c", // 棒を引いている間、元の位置に残す点線の枠
+    review: t.ansi4,        // レビューのモード: レビューが進んでいる（レビューする・返事待ち）
+    good: t.ansi2,          // レビューのモード: 承認・CI の通過・足した行
+    bad: t.ansi1,           // レビューのモード: 修正依頼・CI の失敗・消した行
   };
   // 開いている担当外の親: 自分の担当分と同じ色を、下地に混ぜて薄くする（透明にはしない。後ろの帯や線が透けると、場所で色が変わるため）
   return {
@@ -102,6 +107,20 @@ export const DAY_W = 28;      // 日の数字を入れる箱の幅（数字は�
 export const DAY_PAD = 2;     // 日の数字の後ろを塗る、左右の幅（線の上に載せる）
 export const TODAY_LINE = 1.5, TODAY_DOT = 7; // 今日の線の太さと、見出しの下の線に載せる点の直径
 export const TODAY_DOT_TOP = -4; // 今日の点の、行の並びの上の端からの位置（上にはみ出して、見出しの下の線に載せる）
+// レビューの一覧（ui/reviews.js）
+export const DO_W = 128;      // 「やること」の列（印・言葉・「チーム」）
+export const REPO_W = 160;    // リポジトリと番号の列
+export const FLOW_W = 172;    // 「作成者 → レビュアー」の列（顔・矢印・顔と判定の印が FACE_MAX 人ぶん）
+export const CI_W = 72;       // CI の列
+export const DIFF_W = 88;     // 差分の列（「+1771 −2349」）
+export const WAIT_W = 44;     // 待ちの日数の列
+export const COLS_H = 24;     // 列の見出しの行の高さ
+export const SECTION_GAP = 14; // To do と Waiting の間
+export const FLOW_GAP = 5;    // 「作成者 → レビュアー」の列の中の、ものの間
+export const VERDICT = 10;    // レビュアーの判定の印と、CI の印の大きさ
+export const VERDICT_GAP = 2; // 顔と、その人の判定の印の間
+export const PENDING = 7;     // 返事待ちの輪と、コメントだけの点の直径
+export const ARROW_W = 12;    // 作成者とレビュアーの間の矢印の大きさ
 // 角の丸み
 export const RADIUS = {
   group: 8,   // ボタンの組の枠

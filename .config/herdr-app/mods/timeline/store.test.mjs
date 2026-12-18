@@ -42,3 +42,17 @@ test("項目の控え: プロジェクトごとのキー、壊れていたら nu
   assert.deepEqual(store(mem).kept(p).target, { project: "P", start: "S", end: "E" });
   assert.equal(store(memory({ "timeline.items:example/1": "{壊れ" })).kept(p), null);
 });
+
+test("出しているモードと、レビューの控え", () => {
+  assert.equal(store(memory()).mode(), "projects");
+  assert.equal(store(memory({ "timeline.mode": "なにか" })).mode(), "projects");
+  const mem = memory();
+  store(mem).setMode("reviews");
+  assert.equal(store(mem).mode(), "reviews");
+  assert.equal(store(mem).keptReviews(), null);
+  store(mem).keepReviews({ at: 1, me: { login: "me" }, items: [{ id: "a" }], cut: false });
+  assert.deepEqual(store(mem).keptReviews(), { at: 1, me: { login: "me" }, items: [{ id: "a" }], cut: false });
+  // 壊れた控え・形の違う控えは捨てる
+  assert.equal(store(memory({ "timeline.reviews": "{" })).keptReviews(), null);
+  assert.equal(store(memory({ "timeline.reviews": "{}" })).keptReviews(), null);
+});
