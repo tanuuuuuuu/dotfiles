@@ -1,7 +1,7 @@
 // レビュー（自分に来ている依頼・自分がレビューを返して相手の反応を待っている PR・自分が出している PR）の問い合わせと、その答えの整理
 // （画面の部品もアプリの機能も使わない。node --test で試せる）。
 //   - 問い合わせ文（QUERY）と gh に渡す引数（args）
-//   - 答えを 1 件ずつの形に直す処理（parse・shape）。次に動くのが誰かは、ここの kindOf だけで決める
+//   - 答えを 1 件ずつの形に直す処理（parse・shape）。次に動くのが誰かは、ここの turnOfMine・turnOfTheirs だけで決める
 //   - 画面の 2 つの段（To do・Waiting）への振り分けと並び（board）
 import { today, day } from "./dates.js";
 
@@ -17,10 +17,10 @@ export const MAX = 50; // 1 回で読む件数（それぞれ）。超えた分�
 
 // 3 つの検索を 1 回の問い合わせで読む。
 // レビュアーごとの判定は latestReviews（1 人につき最後の 1 件）、まだ返事の無い人は reviewRequests。
-// reviewDecision は、レビューを必須にしていないリポジトリでは空なので、補助にだけ使う（kindOf）。
-// 「待ち」の日数の起点にするため、レビューを依頼した・下書きを外した、の出来事も読む（sinceOf）。
+// reviewDecision は、レビューを必須にしていないリポジトリでは空なので、補助にだけ使う（turnOfMine）。
+// 「待ち」の日数の起点にするため、レビューを依頼した・下書きを外した、の出来事も読む（turnOfMine・turnOfTheirs）。
 // コメント・レビュー・コミット・強制プッシュも読む: 自分に来ている依頼に、自分がコメントで返したあと、
-// 作成者が動いたかどうかを見分けるため（replyOf）
+// 作成者が動いたかどうかを見分けるため（turnOfTheirs）
 export const QUERY = `query($in:String!,$out:String!,$reviewed:String!){
   viewer{ login avatarUrl(size:64) }
   incoming: search(query:$in, type:ISSUE, first:${MAX}){ issueCount nodes{ ...PR } }
@@ -82,69 +82,66 @@ function reviewersOf(node) {
   return [...answered, ...asked];
 }
 
-// 次にやること（自分が出した PR について）:
-//   finish 仕上げる（下書き）/ fix 直す（修正依頼がある）/ wait 返事待ち（まだ返事の無いレビュアーがいる）/
-//   merge マージする（承認されていて、残りの返事待ちが無い）/ ask 依頼する（レビュアーがいない、か、承認が足りない）
+// 時刻の小道具。出来事（コメント・レビュー・コミットなど）から時刻を取り出す。stamps は古い順に並べる
+const stampOf = (e) => e.createdAt ?? e.submittedAt ?? e.commit?.committedDate ?? null;
+const stamps = (events) => events.map(stampOf).filter(Boolean).sort();
+const newest = (list) => list.at(-1) ?? null;
+
+// 自分が出した PR で、次に動くのは誰か: { kind, at }。
+//   kind  次にやること。finish 仕上げる（下書き）/ fix 直す（修正依頼がある）/ wait 返事待ち（まだ返事の無いレビュアーがいる）/
+//         merge マージする（承認されていて、残りの返事待ちが無い）/ ask 依頼する（レビュアーがいない、か、承認が足りない）
+//   at    その番になった時刻（下書きや、分からないときは null）
+//         fix 修正依頼が返ってきた時 / merge 承認された時 / wait 最後にレビューを依頼した時 /
+//         ask 下書きを外した時と最後にレビューが返った時のうち新しいほう
 // 修正依頼は、返事待ちより先に見る（1 人でも直せと言っていれば、次に動くのは自分）
-function kindOf(node, reviewers) {
-  if (node.isDraft) return "finish";
+function turnOfMine(node, reviewers) {
+  if (node.isDraft) return { kind: "finish", at: null };
+  const events = node.timelineItems?.nodes ?? [];
   const has = (verdict) => reviewers.some((r) => r.verdict === verdict);
-  if (has("changes")) return "fix";
-  if (has("pending")) return "wait";
-  if (has("approved") && node.reviewDecision !== "REVIEW_REQUIRED") return "merge";
-  return "ask";
+  // その判定を返したレビュアー（verdict を省くと、判定の出ている全員）の、返した時刻。出来事と同じ形にして stamps に渡す
+  const answers = (verdict) => reviewers.filter((r) => !verdict || r.verdict === verdict).map((r) => ({ createdAt: r.at }));
+  const asks = events.filter((e) => e.__typename === "ReviewRequestedEvent");
+  const ready = events.filter((e) => e.__typename === "ReadyForReviewEvent");
+  if (has("changes")) return { kind: "fix", at: newest(stamps(answers("changes"))) };
+  if (has("pending")) return { kind: "wait", at: newest(stamps(asks)) };
+  if (has("approved") && node.reviewDecision !== "REVIEW_REQUIRED") return { kind: "merge", at: newest(stamps(answers("approved"))) };
+  return { kind: "ask", at: newest(stamps([...ready, ...answers()])) };
 }
 
-// ほかの人の PR に、自分が返した最後の返事と、そのあとの作成者の動き: { at, back }（どちらも時刻。無ければ null）。
-//   at    自分の最後のコメント（かレビュー）。1 度も返していなければ null
-//   back  そのあと、作成者が最初に動いた時刻（コメント・レビューへの返信・コミット・強制プッシュ・依頼のし直し）。動いていなければ null
-// at があって back が無ければ、相手の反応を待っている。
+// ほかの人の PR で、次に動くのは誰か: { kind, at }。
+//   kind  review レビューする（まだ返していない、か、返したあとに作成者が動いた）/ wait 相手の反応を待つ
+//   at    review（まだ返していない）自分宛ての最新の依頼の時（自分宛てが無ければ、最新の依頼の時。どちらも無ければ null）
+//         review（作成者が動いた）自分の最後の返事のあと、作成者が最初に動いた時
+//         wait 自分の最後の返事（コメントかレビュー）の時
+// 作成者が動いた = 作成者のコメント・レビューへの返信、コミット・強制プッシュ・依頼のし直し（この 3 つは誰のものでも数える）。
 // GitHub は、正式なレビューを出すまで依頼を残す。ふつうのコメントで指摘を返しただけだと「依頼あり」のままなので、ここで見分ける
-function replyOf(node, me) {
+function turnOfTheirs(node, me) {
   const events = node.timelineItems?.nodes ?? [];
   const said = (e) => e.__typename === "IssueComment" || e.__typename === "PullRequestReview";
-  const stamps = (list) => list.map((e) => e.createdAt ?? e.submittedAt ?? e.commit?.committedDate).filter(Boolean).sort();
-  const at = stamps(events.filter((e) => said(e) && e.author?.login === me.login)).pop() ?? null;
-  if (!at) return { at: null, back: null };
-  const theirs = stamps(events.filter((e) => (said(e) ? e.author?.login === node.author?.login
+  const replied = newest(stamps(events.filter((e) => said(e) && e.author?.login === me.login)));
+  if (!replied) {
+    const asks = events.filter((e) => e.__typename === "ReviewRequestedEvent");
+    return { kind: "review", at: newest(stamps(asks.filter((e) => e.requestedReviewer?.login === me.login))) ?? newest(stamps(asks)) };
+  }
+  const moved = stamps(events.filter((e) => (said(e) ? e.author?.login === node.author?.login
     : ["PullRequestCommit", "HeadRefForcePushedEvent", "ReviewRequestedEvent"].includes(e.__typename))));
-  return { at, back: theirs.find((stamp) => stamp > at) ?? null };
-}
-
-// 「待ち」の起点の日（"2026-12-18"。下書きは、誰も待っていないので null）: 最後に、次に動く人が替わった日。
-//   review 自分に依頼が来た日（自分宛てが見つからなければ、最後の依頼の日）
-//   fix    修正依頼が返ってきた日 / merge 承認された日 / wait 最後にレビューを依頼した日
-//   ask    下書きを外した日・最後にレビューが返った日・PR を作った日のうち、いちばん新しいもの
-// どれも、分からなければ PR を作った日
-function sinceOf(node, kind, reviewers, me) {
-  if (kind === "finish") return null;
-  const events = node.timelineItems?.nodes ?? [];
-  const asks = events.filter((e) => e.__typename === "ReviewRequestedEvent");
-  const last = (stamps) => stamps.filter(Boolean).sort().pop() ?? null;
-  const answers = (verdict) => reviewers.filter((r) => !verdict || r.verdict === verdict).map((r) => r.at);
-  const stamp = {
-    review: () => last(asks.filter((e) => e.requestedReviewer?.login === me.login).map((e) => e.createdAt)) ?? last(asks.map((e) => e.createdAt)),
-    fix: () => last(answers("changes")),
-    merge: () => last(answers("approved")),
-    wait: () => last(asks.map((e) => e.createdAt)),
-    ask: () => last([...events.filter((e) => e.__typename === "ReadyForReviewEvent").map((e) => e.createdAt), ...answers()]),
-  }[kind]() ?? node.createdAt;
-  return stamp ? today(new Date(stamp)) : null;
+  const back = moved.find((stamp) => stamp > replied);
+  return back ? { kind: "review", at: back } : { kind: "wait", at: replied };
 }
 
 // 1 件の形。mine は自分が出した PR か（偽なら、自分に来ている依頼）。
-//   kind      次にやること: ほかの人の PR は review（レビューする）か、もう返事をして相手の反応を待っていれば wait（replyOf）。
-//             自分が出した PR は kindOf の 5 つ
+//   kind      次にやること（turnOfMine / turnOfTheirs）。ほかの人の PR は review か wait
 //   team      自分に来ている依頼のうち、自分の名指しではなくチーム宛てのとき、そのチームの名前（名指しなら null）
 //   author    作成者 / reviewers レビュアーの並び（自分に来ている依頼では、自分だけ）
 //   ci        pass（通過）/ fail（失敗）/ running（実行中）/ null（チェックが無い）
+//   since     「待ち」の起点の日（"2026-12-18"）: その番になった日（at）。分からなければ PR を作った日。下書きは、誰も待っていないので null
 export function shape(node, me, mine) {
   const all = reviewersOf(node);
-  const reply = mine ? { at: null, back: null } : replyOf(node, me);
-  const kind = mine ? kindOf(node, all) : reply.at && !reply.back ? "wait" : "review";
+  const turn = mine ? turnOfMine(node, all) : turnOfTheirs(node, me);
   const named = all.some((r) => !r.team && r.login === me.login);
+  const since = turn.kind === "finish" ? null : turn.at ?? node.createdAt;
   return {
-    id: node.id, kind, mine,
+    id: node.id, kind: turn.kind, mine,
     team: mine || named ? null : all.find((r) => r.team)?.login ?? null,
     title: node.title ?? "(題名なし)", url: node.url ?? null,
     ref: `${node.repository?.name ?? ""}#${node.number}`,
@@ -152,8 +149,7 @@ export function shape(node, me, mine) {
     reviewers: mine ? all.map(({ at, ...r }) => r) : [{ login: me.login, avatar: me.avatar, verdict: "pending" }],
     ci: CI[node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state] ?? null,
     add: node.additions ?? 0, del: node.deletions ?? 0,
-    // 返事をして待っているなら、その返事の日から。返事のあと相手が動いたなら、相手が動いた日から
-    since: reply.at ? today(new Date(reply.back ?? reply.at)) : sinceOf(node, kind, all, me),
+    since: since ? today(new Date(since)) : null,
   };
 }
 
