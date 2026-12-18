@@ -12,11 +12,12 @@ const requestedAt = (who, createdAt) => ({ __typename: "ReviewRequestedEvent", c
 const pr = (more = {}) => ({ id: "PR1", number: 7, title: "題", url: "https://example.com/7", isDraft: false, createdAt: "2026-12-01T03:00:00Z",
   additions: 10, deletions: 2, reviewDecision: null, repository: { name: "repo" }, author: user("me"), ...more });
 
-test("gh に渡す引数: 2 つの検索を 1 回で読む", () => {
+test("gh に渡す引数: 3 つの検索を 1 回で読む", () => {
   const a = args();
   assert.deepEqual(a.slice(0, 2), ["api", "graphql"]);
   assert.ok(a.includes(`in=${SEARCH.incoming}`));
   assert.ok(a.includes(`out=${SEARCH.outgoing}`));
+  assert.ok(a.includes(`reviewed=${SEARCH.reviewed}`));
 });
 
 test("自分に来ている依頼: レビューする。名指しか、チーム宛てか", () => {
@@ -42,8 +43,8 @@ test("自分に来ている依頼: コメントで返事をして、作成者が
   assert.deepEqual(got(), ["review", "2026-12-03"]);
   assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z")), ["wait", "2026-12-05"]); // 待ちは、返事をした日から
   assert.deepEqual(got({ __typename: "PullRequestReview", submittedAt: "2026-12-05T03:00:00Z", author: { login: "me" } }), ["wait", "2026-12-05"]);
-  // 作成者が動いたら（コメント・レビューへの返信・コミット・強制プッシュ・依頼のし直し）、また自分の番
-  assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z"), said("kana", "2026-12-06T03:00:00Z")), ["review", "2026-12-03"]);
+  // 作成者が動いたら（コメント・レビューへの返信・コミット・強制プッシュ・依頼のし直し）、また自分の番。待ちは、相手が最初に動いた日から
+  assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z"), said("kana", "2026-12-06T03:00:00Z"), commit("2026-12-08T03:00:00Z")), ["review", "2026-12-06"]);
   assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z"), { __typename: "PullRequestReview", submittedAt: "2026-12-06T03:00:00Z", author: { login: "kana" } })[0], "review");
   assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z"), commit("2026-12-06T03:00:00Z"))[0], "review");
   assert.deepEqual(got(said("me", "2026-12-05T03:00:00Z"), { __typename: "HeadRefForcePushedEvent", createdAt: "2026-12-06T03:00:00Z" })[0], "review");
@@ -110,14 +111,25 @@ test("CI と差分", () => {
 });
 
 test("答えの全体: 自分・項目・読み切れなかったか・読めなかったとき", () => {
-  const json = (count) => ({ data: { viewer: { login: "me", avatarUrl: "u" },
+  const mine = (state) => ({ latestOpinionatedReviews: { nodes: [{ state, author: { login: "me" } }, { state: "APPROVED", author: { login: "other" } }] },
+    timelineItems: { nodes: [{ __typename: "PullRequestReview", submittedAt: "2026-12-05T03:00:00Z", author: { login: "me" } }] } });
+  const json = (count, reviewedCount = 4) => ({ data: { viewer: { login: "me", avatarUrl: "u" },
     incoming: { issueCount: count, nodes: [pr({ id: "IN", author: user("kana"), reviewRequests: asked(user("me")) }), {}] },
-    outgoing: { issueCount: 1, nodes: [pr({ id: "OUT" })] } } });
+    outgoing: { issueCount: 1, nodes: [pr({ id: "OUT" })] },
+    reviewed: { issueCount: reviewedCount, nodes: [
+      pr({ id: "IN", author: user("kana") }),                                  // もう一度依頼が来ている: 来ている依頼として 1 回だけ出す
+      pr({ id: "APPROVED", author: user("kana"), ...mine("APPROVED") }),       // 自分が承認した: 出さない
+      pr({ id: "CHANGES", author: user("kana"), ...mine("CHANGES_REQUESTED") }), // 修正依頼を返して、相手が動いていない: 返事待ち
+      pr({ id: "COMMENT", author: user("kana"), timelineItems: mine().timelineItems }), // コメントだけのレビューを返した: 返事待ち
+    ] } } });
   const got = parse(json(1));
   assert.deepEqual(got.me, { login: "me", avatar: "u" });
-  assert.deepEqual(got.items.map((i) => [i.id, i.mine, i.kind]), [["IN", false, "review"], ["OUT", true, "ask"]]); // 空の項目は捨てる
+  assert.deepEqual(got.items.map((i) => [i.id, i.mine, i.kind]), // 空の項目は捨てる
+    [["IN", false, "review"], ["CHANGES", false, "wait"], ["COMMENT", false, "wait"], ["OUT", true, "ask"]]);
+  assert.equal(got.items[1].since, "2026-12-05"); // 待ちは、レビューを返した日から
   assert.equal(got.cut, false);
   assert.equal(parse(json(MAX + 1)).cut, true);
+  assert.equal(parse(json(1, MAX + 1)).cut, true);
   assert.throws(() => parse({ errors: [{ message: "理由" }] }), /理由/);
   assert.throws(() => parse({}), /読めませんでした/);
 });

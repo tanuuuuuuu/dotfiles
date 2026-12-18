@@ -1,4 +1,4 @@
-// レビュー（自分に来ている依頼と、自分が出している PR）の問い合わせと、その答えの整理
+// レビュー（自分に来ている依頼・自分がレビューを返して相手の反応を待っている PR・自分が出している PR）の問い合わせと、その答えの整理
 // （画面の部品もアプリの機能も使わない。node --test で試せる）。
 //   - 問い合わせ文（QUERY）と gh に渡す引数（args）
 //   - 答えを 1 件ずつの形に直す処理（parse・shape）。次に動くのが誰かは、ここの kindOf だけで決める
@@ -9,25 +9,30 @@ import { today, day } from "./dates.js";
 export const SEARCH = {
   incoming: "is:open is:pr review-requested:@me archived:false", // 自分（か、自分のチーム）がレビュアーに指定されている
   outgoing: "is:open is:pr author:@me archived:false",           // 自分が出した
+  // 自分が正式なレビューを返した、ほかの人の PR。GitHub は、レビューを返すと依頼を外すので、incoming には入らなくなる。
+  // 相手の反応を待っている PR を忘れないために読む（自分が承認したものは、もう待つものが無いので出さない: parse）
+  reviewed: "is:open is:pr reviewed-by:@me -author:@me archived:false",
 };
 export const MAX = 50; // 1 回で読む件数（それぞれ）。超えた分は出さない（parse の cut で知らせる）
 
-// 2 つの検索を 1 回の問い合わせで読む。
+// 3 つの検索を 1 回の問い合わせで読む。
 // レビュアーごとの判定は latestReviews（1 人につき最後の 1 件）、まだ返事の無い人は reviewRequests。
 // reviewDecision は、レビューを必須にしていないリポジトリでは空なので、補助にだけ使う（kindOf）。
 // 「待ち」の日数の起点にするため、レビューを依頼した・下書きを外した、の出来事も読む（sinceOf）。
 // コメント・レビュー・コミット・強制プッシュも読む: 自分に来ている依頼に、自分がコメントで返したあと、
-// 作成者が動いたかどうかを見分けるため（repliedAt）
-export const QUERY = `query($in:String!,$out:String!){
+// 作成者が動いたかどうかを見分けるため（replyOf）
+export const QUERY = `query($in:String!,$out:String!,$reviewed:String!){
   viewer{ login avatarUrl(size:64) }
   incoming: search(query:$in, type:ISSUE, first:${MAX}){ issueCount nodes{ ...PR } }
-  outgoing: search(query:$out, type:ISSUE, first:${MAX}){ issueCount nodes{ ...PR } } }
+  outgoing: search(query:$out, type:ISSUE, first:${MAX}){ issueCount nodes{ ...PR } }
+  reviewed: search(query:$reviewed, type:ISSUE, first:${MAX}){ issueCount nodes{ ...PR } } }
 fragment PR on PullRequest{ id number title url isDraft createdAt additions deletions reviewDecision
   repository{ name }
   author{ login avatarUrl(size:64) }
   reviewRequests(first:20){ nodes{ requestedReviewer{ __typename
     ... on User{ login avatarUrl(size:64) } ... on Bot{ login avatarUrl(size:64) } ... on Team{ slug } } } }
   latestReviews(first:20){ nodes{ state submittedAt author{ login avatarUrl(size:64) } } }
+  latestOpinionatedReviews(first:20){ nodes{ state author{ login } } }
   commits(last:1){ nodes{ commit{ statusCheckRollup{ state } } } }
   timelineItems(last:50, itemTypes:[REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT]){ nodes{ __typename
     ... on ReviewRequestedEvent{ createdAt requestedReviewer{ __typename ... on User{ login } ... on Team{ slug } } }
@@ -37,19 +42,24 @@ fragment PR on PullRequest{ id number title url isDraft createdAt additions dele
     ... on PullRequestCommit{ commit{ committedDate } }
     ... on HeadRefForcePushedEvent{ createdAt } } } }`;
 
-export const args = () => ["api", "graphql", "-f", `query=${QUERY}`, "-f", `in=${SEARCH.incoming}`, "-f", `out=${SEARCH.outgoing}`];
+export const args = () => ["api", "graphql", "-f", `query=${QUERY}`, "-f", `in=${SEARCH.incoming}`, "-f", `out=${SEARCH.outgoing}`, "-f", `reviewed=${SEARCH.reviewed}`];
 
 // 答えの全体: { me, items, cut }。me は自分（{ login, avatar }）、cut は MAX を超えて出していない分があるか。
 // 読めなかったときは理由を投げる
 export function parse(json) {
   const d = json?.data;
-  if (!d?.incoming || !d?.outgoing) throw new Error(json?.errors?.[0]?.message ?? "レビューを読めませんでした");
+  if (!d?.incoming || !d?.outgoing || !d?.reviewed) throw new Error(json?.errors?.[0]?.message ?? "レビューを読めませんでした");
   const me = { login: d.viewer?.login ?? null, avatar: d.viewer?.avatarUrl ?? null };
-  const side = (found, mine) => (found.nodes ?? []).filter((n) => n?.id).map((n) => shape(n, me, mine));
+  const nodes = (found) => (found.nodes ?? []).filter((n) => n?.id);
+  // レビューを返した PR のうち、出すもの: もう一度依頼が来ているもの（incoming にある）と、自分が承認したものは除く。
+  // 承認かどうかは、コメントだけのレビューを除いた、自分の最後のレビューで見る（承認のあとにコメントを足しても、承認のまま）
+  const asked = new Set(nodes(d.incoming).map((n) => n.id));
+  const approved = (n) => (n.latestOpinionatedReviews?.nodes ?? []).some((r) => r.author?.login === me.login && r.state === "APPROVED");
+  const waiting = nodes(d.reviewed).filter((n) => !asked.has(n.id) && !approved(n));
   return {
     me,
-    items: [...side(d.incoming, false), ...side(d.outgoing, true)],
-    cut: [d.incoming, d.outgoing].some((found) => (found.issueCount ?? 0) > (found.nodes ?? []).length),
+    items: [...nodes(d.incoming), ...waiting].map((n) => shape(n, me, false)).concat(nodes(d.outgoing).map((n) => shape(n, me, true))),
+    cut: [d.incoming, d.outgoing, d.reviewed].some((found) => (found.issueCount ?? 0) > (found.nodes ?? []).length),
   };
 }
 
@@ -85,20 +95,20 @@ function kindOf(node, reviewers) {
   return "ask";
 }
 
-// 自分に来ている依頼に、自分がもう返事をしていて、次に動くのが作成者なら、その返事の時刻（そうでなければ null）。
-// GitHub は、正式なレビューを出すまで依頼を残す。ふつうのコメントで指摘を返しただけだと「依頼あり」のままなので、ここで見分ける:
-// 自分の最後のコメント（かレビュー）のあとに、作成者のコメント・レビューへの返信・コミット・強制プッシュ・依頼のし直しが 1 つも無ければ、
-// 相手の反応を待っている
-function repliedAt(node, me) {
+// ほかの人の PR に、自分が返した最後の返事と、そのあとの作成者の動き: { at, back }（どちらも時刻。無ければ null）。
+//   at    自分の最後のコメント（かレビュー）。1 度も返していなければ null
+//   back  そのあと、作成者が最初に動いた時刻（コメント・レビューへの返信・コミット・強制プッシュ・依頼のし直し）。動いていなければ null
+// at があって back が無ければ、相手の反応を待っている。
+// GitHub は、正式なレビューを出すまで依頼を残す。ふつうのコメントで指摘を返しただけだと「依頼あり」のままなので、ここで見分ける
+function replyOf(node, me) {
   const events = node.timelineItems?.nodes ?? [];
   const said = (e) => e.__typename === "IssueComment" || e.__typename === "PullRequestReview";
-  const stamp = (e) => e.createdAt ?? e.submittedAt ?? e.commit?.committedDate ?? null;
-  const last = (list) => list.map(stamp).filter(Boolean).sort().pop() ?? null;
-  const mine = last(events.filter((e) => said(e) && e.author?.login === me.login));
-  if (!mine) return null;
-  const theirs = last(events.filter((e) => (said(e) ? e.author?.login === node.author?.login
+  const stamps = (list) => list.map((e) => e.createdAt ?? e.submittedAt ?? e.commit?.committedDate).filter(Boolean).sort();
+  const at = stamps(events.filter((e) => said(e) && e.author?.login === me.login)).pop() ?? null;
+  if (!at) return { at: null, back: null };
+  const theirs = stamps(events.filter((e) => (said(e) ? e.author?.login === node.author?.login
     : ["PullRequestCommit", "HeadRefForcePushedEvent", "ReviewRequestedEvent"].includes(e.__typename))));
-  return theirs && theirs > mine ? null : mine;
+  return { at, back: theirs.find((stamp) => stamp > at) ?? null };
 }
 
 // 「待ち」の起点の日（"2026-12-18"。下書きは、誰も待っていないので null）: 最後に、次に動く人が替わった日。
@@ -123,15 +133,15 @@ function sinceOf(node, kind, reviewers, me) {
 }
 
 // 1 件の形。mine は自分が出した PR か（偽なら、自分に来ている依頼）。
-//   kind      次にやること: 自分に来ている依頼は review（レビューする）か、もう返事をして相手の反応を待っていれば wait（repliedAt）。
+//   kind      次にやること: ほかの人の PR は review（レビューする）か、もう返事をして相手の反応を待っていれば wait（replyOf）。
 //             自分が出した PR は kindOf の 5 つ
 //   team      自分に来ている依頼のうち、自分の名指しではなくチーム宛てのとき、そのチームの名前（名指しなら null）
 //   author    作成者 / reviewers レビュアーの並び（自分に来ている依頼では、自分だけ）
 //   ci        pass（通過）/ fail（失敗）/ running（実行中）/ null（チェックが無い）
 export function shape(node, me, mine) {
   const all = reviewersOf(node);
-  const replied = mine ? null : repliedAt(node, me);
-  const kind = mine ? kindOf(node, all) : replied ? "wait" : "review";
+  const reply = mine ? { at: null, back: null } : replyOf(node, me);
+  const kind = mine ? kindOf(node, all) : reply.at && !reply.back ? "wait" : "review";
   const named = all.some((r) => !r.team && r.login === me.login);
   return {
     id: node.id, kind, mine,
@@ -142,14 +152,15 @@ export function shape(node, me, mine) {
     reviewers: mine ? all.map(({ at, ...r }) => r) : [{ login: me.login, avatar: me.avatar, verdict: "pending" }],
     ci: CI[node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state] ?? null,
     add: node.additions ?? 0, del: node.deletions ?? 0,
-    since: replied ? today(new Date(replied)) : sinceOf(node, kind, all, me), // 返事をして待っているなら、その返事の日から
+    // 返事をして待っているなら、その返事の日から。返事のあと相手が動いたなら、相手が動いた日から
+    since: reply.at ? today(new Date(reply.back ?? reply.at)) : sinceOf(node, kind, all, me),
   };
 }
 
 export const WAIT_DAYS = 3; // これ以上待っている（待たせている）行は、日数を目立たせる。設定の limits.reviewWaitDays で変えられる
 
 // 画面の 2 つの段: { todo, waiting }。行は { item, days, long }（days は待ちの日数。起点が無ければ null。long は目立たせるか）。
-// todo は自分が動くもの、waiting は相手の返事を待つもの（kind が wait。自分が出した PR も、返事をした来ている依頼も入る）。どちらも待ちの長い順で、日数の無いもの（下書き）は最後。
+// todo は自分が動くもの、waiting は相手の返事を待つもの（kind が wait。自分が出した PR も、自分が返事をしたほかの人の PR も入る）。どちらも待ちの長い順で、日数の無いもの（下書き）は最後。
 // now は今日（"2026-12-18"）
 export function board(items, now, limits = {}) {
   const limit = limits.reviewWaitDays ?? WAIT_DAYS;
