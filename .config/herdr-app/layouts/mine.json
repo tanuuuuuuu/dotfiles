@@ -579,5 +579,6 @@
   "preview": "mods/sheet-tabs/preview.svg",
   "link_handlers": [
     "browser-link"
-  ]
+  ],
+  "toast": "my-toast"
 }
