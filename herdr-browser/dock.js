@@ -66,6 +66,13 @@ function decide(m, { host, slot, now, rects, covered, blocked }) {
   return { m, want: "measure", key };
 }
 
+// Herdr が出しているオーバーレイ（herdr-app status の overlays。出している mod の名前が並ぶ）のうち、
+// ブラウザを隠す理由にならないもの。左下に出る通知（~/.config/herdr-app/mods/my-toast）は、ブラウザと重ならない。
+// 以前は通知も数えていたので、ほかのエージェントが終わるたびに、読んでいる最中のブラウザが 5 秒ほど消えていた
+const PASSIVE = new Set(["my-toast"]);
+// overlays の中に、ブラウザにかぶさりうるもの（モーダルなど）があるか
+const coveredBy = (overlays) => (overlays || []).some((name) => !PASSIVE.has(name));
+
 // 基準（最後に実測した位置）から、いまの列の位置を計算する。
 // 出ている列の顔ぶれ（struct）が同じなら、列の右端は「右隣の列たちの幅が変わったぶん」しか動かない。
 // だから 新しい右端 = 基準の右端 −（右隣の幅の増えたぶん × 拡大率）、新しい左端 = 新しい右端 − 新しい幅
@@ -91,8 +98,9 @@ function ensureTracker(src, bin) {
 // 見張りを始める。win は自分の窓、layout は窓の大きさが変わったときに中身を並べ直す関数、
 // setCorners は角の丸みと外側の色を tabs.js に知らせる関数、onChange は状態が変わったときに main.js へ知らせる関数。
 // セッションまわり（sessions.js とのやり取り）: onScope は「今見ているセッション（Herdr のタブの id）」を、
-// onPane は「列が出た／畳まれた」を知らせる関数。watching は、列が出ていない間も見張りを続けるべきかを返す関数
-function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange, onScope, onPane, watching }) {
+// onPane は「列が出た／畳まれた」を知らせる関数。watching は、列が出ていない間も見張りを続けるべきかを返す関数。
+// ready は、出すべきページが描けた状態で出ているかを返す関数（tabs.js）。false の間は、隠している窓を出さない
+function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange, onScope, onPane, watching, ready }) {
   const slotFile = path.join(stateDir, "slot.json");
   const shotFile = path.join(stateDir, "shot.png");
   const rects = new Map();
@@ -130,6 +138,9 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
       win.setBounds(bounds);
       layout(); // resize の知らせを待たずに並べ直す（ドラッグ中、中身が一瞬遅れて付いてくるのを防ぐ）
     }
+    // 隠している間にページを入れ替えたとき（別のセッションに移ったとき）は、新しいページが描けるまで出すのを待つ。
+    // 待たずに出すと、前のセッションのページや、描く前の白い下地が一瞬見える。描けたら tabs.js が poke で知らせてくる
+    if (!shown && !ready()) return;
     if (!shown) {
       // 見えるようにするだけで、キーボードの入力先（フォーカス）は奪わない。Herdr で打っている最中に出ても邪魔しない
       reveal();
@@ -242,7 +253,7 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
       try { st = e ? null : JSON.parse(out); } catch { /* 読めなければ「モーダルは出ていない・セッションは変わっていない」とみなす */ }
       if (st?.tab) onScope(st.tab);
       if (!slot?.visible) return; // モーダルの有無が要るのは、列が出ている間だけ
-      const next = (st?.overlays || []).length > 0;
+      const next = coveredBy(st?.overlays);
       if (next === covered) return;
       if (next || covered) log({ event: next ? "covered" : "uncovered" }); // 「分からない → 出ていない」は記録するほどではない
       covered = next;
@@ -251,6 +262,11 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
   }
   // 自分の窓から入力先が離れた瞬間（＝Herdr 側を押した瞬間）は、モーダルが開いた可能性が高いので、待たずにすぐ尋ねる
   win.on("blur", pollHerdr);
+  // 隠している窓には入力先を持たせない。窓を開いた瞬間（上の showInactive）は、隠したままでも入力先が回ってくる。
+  // そのままにすると、Herdr で打ったキーが見えない窓に吸われ、Herdr に戻る最初のクリックも効かない
+  // 記録は調査用: 「ブラウザから戻るクリックがすぐ効かない」が起きたとき、入力先がいつ移ったかを後から読めるようにする
+  win.on("focus", () => { log({ event: "focus", shown }); if (!shown) win.blur(); });
+  win.on("blur", () => log({ event: "blur" }));
 
   updateCorners();
   const watcher = fs.watch(stateDir, (_ev, name) => { if (!name || name === "slot.json") reloadSlot(); });
@@ -265,6 +281,8 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
     status,
     // 列を畳んでいる途中（true）は、列がまだ出ていても窓を隠しておく
     setBlocked(b) { if (blocked !== b) { blocked = b; tick(); } },
+    // 判断の材料が変わったので、次の定期の判断を待たずに、いま判断し直す
+    poke: tick,
     stop() {
       stopped = true;
       watcher.close();
@@ -274,4 +292,4 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
   };
 }
 
-module.exports = { startDock, decide };
+module.exports = { startDock, decide, coveredBy };

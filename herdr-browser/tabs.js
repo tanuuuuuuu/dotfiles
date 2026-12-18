@@ -1,17 +1,39 @@
 // タブとツールバー。タブ 1 枚 = WebContentsView（ページを 1 つ表示する部品）1 つ。
 // 全タブを窓に載せておき、表示中のタブ以外は見えなくしておく（切り替えが速く、裏のページも生きたまま）。
+// 見えるタブを入れ替えるときの手順（白く光らせないための順番）は present.js が受け持つ。
 // タブは「セッション」（Herdr のタブ 1 枚）ごとに別の組として持ち、ツールバーに並べるのも画面に出すのも、
 // 今見ているセッションの組（cur）だけ。どのセッションを見ているかは sessions.js が setScope で知らせてくる。
 const { WebContentsView, ipcMain, shell } = require("electron");
+const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { createPresenter } = require("./present");
 
 const BAR = 64; // ツールバーの高さ（タブの段 30 + アドレスの段 34）。toolbar.css の 64px と揃える
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const PAINT_TIMEOUT_MS = 300; // ページが描けるのを待つ上限。重いページや読み込み中のページでも、これ以上は切り替えを待たせない
+const PRESENT_MS = 34;        // 描いた絵が画面に届くまでの猶予（画面の更新 2 回ぶん）
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// ページが絵を描き終えるのを待つ。ページの中で「画面の更新 2 回ぶん」を待ってもらい、それが済んだら描けたとみなす。
+// 非表示のページにはこの更新が来ないので、表示にしてから呼ぶこと。ページが応えないとき（壊れた・固まった）は上限で打ち切る
+function painted(wc) {
+  if (wc.isDestroyed()) return Promise.resolve();
+  // 何も開いていないタブ（空のタブ）には頼めない（頼んでも、何かを読み込むまで返事が来ず、毎回上限まで待つことになる）。
+  // 描くものが無く白いままなので、絵が画面に届くぶんだけ待てば足りる。
+  // 読み込み中のタブは、頼むと「読み込みが済んでから描けた」と返ってくるので、そのまま頼む（その間は前のページが残る）
+  if (!wc.getURL() && !wc.isLoading()) return wait(PRESENT_MS);
+  const frames = wc.executeJavaScript("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))").catch(() => {});
+  return Promise.race([frames.then(() => wait(PRESENT_MS)), wait(PAINT_TIMEOUT_MS)]);
+}
 
 // 入力された文字を URL にする。search が true（アドレス欄）のときは、URL らしくなければ Google 検索にする
 function toUrl(text, search) {
   const t = text.trim();
   if (/^[a-z][\w+.-]*:\/\//i.test(t) || /^(about|data|mailto):/i.test(t)) return t;
+  // 手元のファイルの場所（/Users/… や ~/…）は、そのファイルを開く。これが無いと「https:///Users/…」という壊れた URL になる
+  if (/^(\/|~\/)/.test(t)) return pathToFileURL(t.replace(/^~(?=\/)/, os.homedir())).href;
   if (/^localhost(:\d+)?(\/|$)/.test(t)) return "http://" + t; // 手元の開発用サーバーはたいてい https ではない
   if (!search || (!/\s/.test(t) && t.includes("."))) return "https://" + t;
   return "https://www.google.com/search?q=" + encodeURIComponent(t);
@@ -27,8 +49,9 @@ function sameAddress(a, b) {
 }
 
 // hidePane は Herdr の browser 列を畳む関数（最後のタブを閉じたときと、ツールバーの ⇥ で使う）。
-// 列を出す方は main.js が open のたびに行うので、ここでは受け取らない
-function createTabs({ win, hidePane, onChange }) {
+// 列を出す方は main.js が open のたびに行うので、ここでは受け取らない。
+// onSettled は、見えるタブの入れ替えが済んだときに呼ばれる関数（main.js が dock.js へ伝える）。log は記録を書く関数
+function createTabs({ win, hidePane, onChange, onSettled, log = () => {} }) {
   const scopes = new Map(); // セッションの id → { id, tabs: そのセッションのタブ, active: その中で表示中のタブ }
   const scopeOf = (id) => {
     if (!scopes.has(id)) scopes.set(id, { id, tabs: [], active: null });
@@ -49,6 +72,13 @@ function createTabs({ win, hidePane, onChange }) {
   toolbar.webContents.loadFile(path.join(__dirname, "toolbar.html"));
   toolbar.webContents.on("did-finish-load", () => sync());
   toolbar.webContents.on("before-input-event", onKey);
+  // 調査用: 「アドレス欄に打てない」が起きたとき、キーがツールバーまで届いているかを後から読めるようにする（打った文字は残さない）
+  toolbar.webContents.on("before-input-event", (_e, input) => { if (input.type === "keyDown") log({ event: "key", where: "toolbar" }); });
+  // 調査用: 「タブの × を押しても閉じない」が起きたとき、押した操作がどこまで届いたかを後から読めるようにする。
+  // ここは「窓からツールバーへ届いた」段。「ツールバーの中のどれを押したか」（probe）と「頼まれた処理」（toolbar）は下の ipcMain で記録する
+  toolbar.webContents.on("before-mouse-event", (_e, mouse) => {
+    if (mouse.type === "mouseDown" || mouse.type === "mouseUp") log({ event: "mouse", type: mouse.type, x: mouse.x, y: mouse.y });
+  });
   // 角丸の仕組み（窓は透明）:
   //   上の 2 つの角 … ツールバーの HTML が CSS で丸める（角の外側は透明なので、下の Herdr が見える）
   //   下の 2 つの角 … ページの表示部品は角ごとに丸められない（丸めると 4 つ全部が丸くなり、ツールバーとの境目まで丸くなる）。
@@ -64,21 +94,37 @@ function createTabs({ win, hidePane, onChange }) {
   const corners = [corner("left"), corner("right")];
   win.contentView.addChildView(toolbar);
 
-  // 窓の大きさに合わせて、ツールバー・ページ・角の覆いを並べ直す（今のセッションで表示中のタブ以外は見えなくする）
+  // 窓の大きさに合わせて、ツールバー・ページ・角の覆いを並べ直し、今のセッションで表示中のタブを画面に出す
+  // （それ以外のタブは見えなくする。出し方は presenter）
   function layout() {
     const [width, height] = win.getContentSize();
     toolbar.setBounds({ x: 0, y: 0, width, height: BAR });
-    for (const s of scopes.values()) {
-      for (const t of s.tabs) {
-        t.view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
-        t.view.setVisible(s === cur && t === s.active);
-      }
-    }
+    const page = { x: 0, y: BAR, width, height: Math.max(0, height - BAR) };
+    for (const s of scopes.values()) for (const t of s.tabs) t.view.setBounds(page);
+    if (presenter.front()?.closing) presenter.front().view.setBounds(page); // 閉じる途中でまだ画面に残っているタブ（remove を参照）
     for (const c of corners) c.view.setBounds({ x: c.side === "left" ? 0 : width - radius, y: height - radius, width: radius, height: radius });
+    presenter.want(cur.active ?? null);
   }
 
   // 覆いを、後から足したページより手前に戻す（同じ部品を足し直すと、いちばん手前に移る）
   const raiseCorners = () => { for (const c of corners) win.contentView.addChildView(c.view); };
+
+  // タブを窓から外して、ページを終わらせる。
+  // ページ側が先に壊れていると、窓から外す処理が例外を投げることがある。外せなくても困らないので無視する
+  function dispose(tab) {
+    try { win.contentView.removeChildView(tab.view); } catch {}
+    if (!tab.wc.isDestroyed()) tab.wc.close();
+  }
+
+  // 見えるタブの入れ替え役（手順の説明は present.js）。hide は「前のページを下げる」ときに呼ばれるので、
+  // 閉じる途中で残してあったタブ（closing）は、ここで片付ける
+  const presenter = createPresenter({
+    show: (t) => t.view.setVisible(true),
+    hide: (t) => (t.closing ? dispose(t) : t.view.setVisible(false)),
+    raise: (t) => { win.contentView.addChildView(t.view); raiseCorners(); },
+    painted: (t) => painted(t.wc),
+    onSettled: () => { log({ event: "front", tab: presenter.front()?.id ?? null }); onSettled(); }, // 記録は調査用: どのタブが画面に出たか
+  });
 
   // 角の丸み（r）と外側の色（color）を受け取り、変わっていれば覆いを描き直す。dock.js が呼ぶ。
   // 色はまだ測れていないとき null で来るので、そのときは前の色を使い続ける
@@ -133,8 +179,27 @@ function createTabs({ win, hidePane, onChange }) {
     // 背景を塗らないページは白で表示するのがブラウザの決まり。窓は透明なので、ここで白を敷いておかないと
     // 下の Herdr（暗い色）が透けて、黒い文字のページが読めなくなる
     view.setBackgroundColor("#ffffff");
+    view.setVisible(false); // 見えるようにするのは presenter（作った瞬間に、今のページの上へ白い板として出ないように）
     for (const ev of ["page-title-updated", "did-navigate", "did-navigate-in-page", "did-start-loading", "did-stop-loading"]) wc.on(ev, sync);
     wc.on("before-input-event", onKey);
+    wc.on("before-input-event", (_e, input) => { if (input.type === "keyDown") log({ event: "key", where: "page", tab: tab.id }); }); // 調査用（上のツールバーと同じ）
+    wc.on("before-mouse-event", (_e, mouse) => { if (mouse.type === "mouseDown") log({ event: "mouse", type: "mouseDown", where: "page", tab: tab.id }); }); // 調査用
+    // 調査用: 「ページが入力に反応しなくなる」（再読み込みで直る）の引き金を、次に起きたとき後から読めるようにする。
+    //   nav … ページが移動した（リンクを押して移動できた＝その時点では反応していた、の印になる。URL は残さない）
+    //   in  … ページへ送られた入力の種類（マウスの移動は除く。同じ種類は 1 秒に 1 回まで）
+    //   ほかに、ページ側の異常（描画プロセスの終了・応答なし）
+    for (const ev of ["did-navigate", "did-navigate-in-page"]) wc.on(ev, () => log({ event: "nav", tab: tab.id, kind: ev === "did-navigate" ? "page" : "in-page" }));
+    const lastInput = {};
+    wc.on("input-event", (_e, input) => {
+      if (/^mouse(Move|Enter|Leave)$/.test(input.type) || input.type === "mouseDown" || input.type === "keyDown") return; // 移動は多すぎる。押下とキーは上で記録している
+      const now = Date.now();
+      if (now - (lastInput[input.type] ?? 0) < 1000) return;
+      lastInput[input.type] = now;
+      log({ event: "in", tab: tab.id, type: input.type });
+    });
+    wc.on("render-process-gone", (_e, details) => log({ event: "page-gone", tab: tab.id, reason: details.reason }));
+    wc.on("unresponsive", () => log({ event: "page-unresponsive", tab: tab.id }));
+    wc.on("responsive", () => log({ event: "page-responsive", tab: tab.id }));
     wc.setWindowOpenHandler(() => ({
       action: "allow",
       createWindow: (options) => { const t = add(null, options, scope); activate(t); return t.wc; }, // 開いた側と同じセッションに入れる
@@ -164,9 +229,10 @@ function createTabs({ win, hidePane, onChange }) {
     if (i < 0) return;
     s.tabs.splice(i, 1);
     if (s.active === tab) s.active = s.tabs[Math.min(i, s.tabs.length - 1)] || null;
-    // ページ側が先に壊れていると、窓から外す処理が例外を投げることがある。外せなくても困らないので無視する
-    try { win.contentView.removeChildView(tab.view); } catch {}
-    if (!tab.wc.isDestroyed()) tab.wc.close();
+    // 画面に出ているタブを閉じて、代わりに出すタブがあるときは、代わりが描けるまで画面に残しておく
+    // （すぐ外すと、その一瞬、ページのあった所に下の Herdr が透けて見える）。片付けは入れ替えのあと（presenter の hide）
+    if (presenter.front() === tab && cur.active && !tab.wc.isDestroyed()) tab.closing = true;
+    else { presenter.drop(tab); dispose(tab); }
     layout();
     sync();
     // 今のセッションの最後のタブを閉じたら列ごと畳む（プロセスは残して次の open を速くする）
@@ -239,8 +305,8 @@ function createTabs({ win, hidePane, onChange }) {
   function zoom(dir) {
     const wc = cur.active?.wc;
     if (!wc) return;
-    const cur = wc.getZoomFactor();
-    const next = dir === 0 ? 1 : dir > 0 ? ZOOMS.find((z) => z > cur + 0.001) : [...ZOOMS].reverse().find((z) => z < cur - 0.001);
+    const now = wc.getZoomFactor();
+    const next = dir === 0 ? 1 : dir > 0 ? ZOOMS.find((z) => z > now + 0.001) : [...ZOOMS].reverse().find((z) => z < now - 0.001);
     if (next) wc.setZoomFactor(next);
   }
 
@@ -273,6 +339,7 @@ function createTabs({ win, hidePane, onChange }) {
   // ツールバーからの依頼。送り主がツールバー本人であることを確かめてから実行する
   ipcMain.on("toolbar", (e, cmd, arg) => {
     if (e.sender !== toolbar.webContents) return;
+    log({ event: cmd === "probe" ? "probe" : "toolbar", cmd, arg: cmd === "navigate" ? undefined : arg }); // 打った文字（navigate）は残さない
     const wc = cur.active?.wc;
     const byId = () => cur.tabs.find((t) => t.id === arg);
     const actions = {
@@ -292,6 +359,7 @@ function createTabs({ win, hidePane, onChange }) {
 
   return {
     open, find, layout, setCorners, setScope, prune,
+    settled: presenter.settled, // 出すべきタブが、描けた状態で出ているか（dock.js が、窓を出してよいかの判断に使う）
     // URL なしで呼ばれたとき用: そのセッションにタブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
     ensureTab: (id) => { const s = scopeOf(id); if (!s.tabs.length) activate(add(null, null, s)); },
     count: (id) => scopes.get(id)?.tabs.length ?? 0,

@@ -7,8 +7,10 @@ let current = "";
 hb.onState((s) => {
   document.documentElement.style.setProperty("--radius", `${s.radius || 0}px`);
   current = s.url;
-  // 入力中のアドレス欄を上書きすると、打っている文字が消えてしまうので、触っていないときだけ書き換える
-  if (document.activeElement !== address) address.value = s.url;
+  // 入力中のアドレス欄を上書きすると、打っている文字が消えてしまうので、触っていないときだけ書き換える。
+  // 「入力中」は、欄が選ばれていて、かつツールバーに入力先があるとき。欄を使ったあとページ側を押すと、入力先は移っても
+  // 「選ばれている」は残るので、そこだけ見ていると、以後ずっと書き換わらなくなる
+  if (!(document.activeElement === address && document.hasFocus())) address.value = s.url;
   $("back").disabled = !s.canBack;
   $("forward").disabled = !s.canForward;
   $("tabs").replaceChildren(...s.tabs.map((t) => {
@@ -29,6 +31,11 @@ hb.onState((s) => {
     return el;
   }));
 });
+
+// 調査用: 押した操作がツールバーの中まで届いたかを main へ知らせる（tabs.js が記録する）。どの部品の上で押して、どこで離したか
+for (const type of ["mousedown", "mouseup", "click", "focusin", "focusout"]) {
+  document.addEventListener(type, (e) => hb.send("probe", `${type} ${e.target.id || e.target.className || e.target.tagName}`), true);
+}
 
 // タブは描き直すたびに作り直すので、クリックは親（#tabs）でまとめて受け取る
 $("tabs").addEventListener("click", (e) => {

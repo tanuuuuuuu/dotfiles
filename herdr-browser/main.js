@@ -4,6 +4,7 @@
 //   - dock.js       … Herdr の窓を見張り、列の位置に窓を置く／隠す（tracker.swift が Herdr の窓の位置を知らせる）
 //   - calibrate.js  … Herdr の画面写真から列の位置を実測する
 //   - tabs.js       … タブ、ツールバー（toolbar.html/.js/.css と preload.js）、下の角の覆い（corner.html/.js/.css）
+//   - present.js    … 見えるタブを入れ替える手順（切り替えのときに白く光らせない）
 //   - sessions.js   … ブラウザをセッション（Herdr のタブ）限定にする。セッションを切り替えたら列を畳み、戻ったら出し直す
 //   - Herdr の mod（~/.config/herdr-app/mods/browser-pane）… 列を目印の色で塗り、列の様子を slot.json に書く
 // 使い方は同じフォルダの herdr-browser（シェルスクリプト）を参照。
@@ -174,11 +175,11 @@ function start() {
     // skipTransformProcessType: Dock に隠したアプリの種類を勝手に変えさせない（変わると Dock にアイコンが出る）
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 
-    tabs = createTabs({ win, hidePane: () => pane(false), onChange });
+    tabs = createTabs({ win, hidePane: () => pane(false), onChange, onSettled: () => dock?.poke(), log });
     win.on("resize", tabs.layout); // dock.js も位置を変えた直後に layout を呼ぶ（こちらは、それ以外の理由で大きさが変わったとき用）
     sessions = createSessions({ tabs, pane, setBlocked: (b) => dock?.setBlocked(b) });
     dock = startDock({
-      win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, log, onChange,
+      win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, ready: tabs.settled, log, onChange,
       onScope: enter, onPane: sessions.paneChanged, watching: sessions.waiting,
     });
     handle(request);
