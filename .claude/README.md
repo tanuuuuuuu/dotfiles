@@ -20,6 +20,7 @@ Claude Code のユーザーレベル設定。`~/.claude/` にシンボリック�
     ├── delegate/
     ├── git-cleanup/
     ├── herdr/
+    ├── x-search/
     └── synced/        # Claude Code が自動で同期するフォルダ（gitignore 対象）
 ```
 
@@ -65,6 +66,7 @@ Claude Code の動作設定。主な項目：
 | delegate | 計画・レビューはメインで行い、実装をサブエージェントに委譲 | 自作 |
 | git-cleanup | マージ済みブランチの整理 | 自作 |
 | herdr | herdr の中から CLI でワークスペース・タブ・ペイン・エージェントを操作 | herdr |
+| x-search | Grok Build（`grok` コマンド）経由で X の投稿を検索・要約 | 自作 |
 
 ## カスタマイズ
 

@@ -36,6 +36,7 @@ cask "font-noto-sans-cjk-jp"
 cask "ghostty"
 cask "google-chrome"
 cask "grok-bot"
+cask "grok-build"   # Grok Build（公式のターミナル型コーディングエージェント、コマンドは grok）
 cask "herdr-app"    # Herdr 公式デスクトップアプリ（herdr-core 基盤、TUI とは別サーバー）
 cask "logi-options+"
 cask "nani"
