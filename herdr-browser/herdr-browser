@@ -2,6 +2,7 @@
 # herdr-browser: Herdr の browser 列に重ねて表示するブラウザの起動・操作。
 #   herdr-browser open <url> [ターミナル] … そのページをタブで開く（既に動いていれば、動いている方に頼む）
 #   herdr-browser add  <url> [ターミナル] … 同じページのタブがまだ無いときだけ開く
+#   herdr-browser home <url> [ターミナル] … そのセッションの「新しいタブ」で開くページを決める（何も開かない。動いている間だけ覚える）
 #     ブラウザはセッション（Herdr のタブ）限定。ターミナル（HC_TERMINAL_ID）を渡すと、そのターミナルがいる
 #     セッションに開く。渡さなければ、今見ているセッションに開く。別のセッションに切り替えると列ごと消え、戻ると出る
 #   herdr-browser quit         … 終了する
@@ -30,7 +31,7 @@ launch() {
 }
 
 case "${1:-}" in
-  open|add)
+  open|add|home)
     launch "$@" ;;
   quit)
     running || exit 0
@@ -41,6 +42,6 @@ case "${1:-}" in
   status)
     if running && [ -f "$STATE" ]; then cat "$STATE"; else echo '{"running": false}'; fi ;;
   *)
-    echo "使い方: herdr-browser open|add <url> [ターミナル] | quit | status" >&2
+    echo "使い方: herdr-browser open|add|home <url> [ターミナル] | quit | status" >&2
     exit 2 ;;
 esac

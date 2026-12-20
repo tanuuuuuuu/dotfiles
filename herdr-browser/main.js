@@ -110,14 +110,16 @@ function start() {
 
   // open <URL> [ターミナル] … そのページを開いて列を出す（同じページのタブがあれば、それを前に出す）
   // add  <URL> [ターミナル] … 同じページのタブがまだ無いときだけ open と同じことをする（あれば何もしない）
+  // home [URL] [ターミナル] … そのセッションの「新しいタブで開くページ」を決める（URL 無しなら空のタブに戻す）。何も開かず、列も出さない
   // 開く先は、頼んだターミナルがいるセッション。ターミナルの指定が無い・見つからないときは、今見ているセッション。
   // 今見ていないセッションに開いたときは、列は出さない（そのセッションに戻ったときに出る）
   async function handle({ verb, arg, term }) {
     try {
       if (verb === "quit") app.quit();
-      else if (verb === "open" || verb === "add") {
+      else if (verb === "open" || verb === "add" || verb === "home") {
         const now = (await ask("status"))?.tab ?? sessions.current();
         const target = (term && herdrTabs(await ask("ls")).find((t) => (t.terminals ?? []).some((x) => x.terminal === term))?.id) || now;
+        if (verb === "home") { tabs.setHome(arg || "", target); return log({ event: "command", verb, arg, term, target }); }
         if (!arg) tabs.ensureTab(target);
         else if (verb === "open" || !tabs.find(arg, target)) tabs.open(arg, target);
         else return log({ event: "command", verb, arg, term, target, skipped: true });

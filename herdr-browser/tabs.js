@@ -52,9 +52,10 @@ function sameAddress(a, b) {
 // 列を出す方は main.js が open のたびに行うので、ここでは受け取らない。
 // onSettled は、見えるタブの入れ替えが済んだときに呼ばれる関数（main.js が dock.js へ伝える）。log は記録を書く関数
 function createTabs({ win, hidePane, onChange, onSettled, log = () => {} }) {
-  const scopes = new Map(); // セッションの id → { id, tabs: そのセッションのタブ, active: その中で表示中のタブ }
+  // セッションの id → { id, tabs: そのセッションのタブ, active: その中で表示中のタブ, home: 新しいタブで開くページ（無ければ null = 空のタブ） }
+  const scopes = new Map();
   const scopeOf = (id) => {
-    if (!scopes.has(id)) scopes.set(id, { id, tabs: [], active: null });
+    if (!scopes.has(id)) scopes.set(id, { id, tabs: [], active: null, home: null });
     return scopes.get(id);
   };
   let cur = scopeOf(null); // 今見ているセッションの組（Herdr に尋ねられないうちは id が null の組）
@@ -239,9 +240,17 @@ function createTabs({ win, hidePane, onChange, onSettled, log = () => {} }) {
     if (s === cur && s.tabs.length === 0) hidePane();
   }
 
+  // 新しいタブ。そのセッションにホーム（setHome）があればそのページを開き、入力先はページにする（すぐページのキーが効く）。
+  // 無ければ空のタブで、アドレス欄に入力できるようにする
   function newTab() {
-    activate(add(null));
-    focusAddress();
+    activate(add(cur.home), !!cur.home);
+    if (!cur.home) focusAddress();
+  }
+
+  // herdr-browser home <url>: セッション id の「新しいタブで開くページ」を決める（空なら元の空のタブに戻す）。
+  // 覚えるのはこのプロセスが動いている間だけ（セッションが閉じられたら prune で一緒に消える）
+  function setHome(text, id) {
+    scopeOf(id).home = text ? toUrl(text, false) : null;
   }
 
   function focusAddress() {
@@ -285,7 +294,7 @@ function createTabs({ win, hidePane, onChange, onSettled, log = () => {} }) {
   // 閉じられたセッション（live に無い id）のタブを片付ける。live は、いま Herdr にあるタブの id の集まり
   function prune(live) {
     for (const s of [...scopes.values()]) {
-      if (s === cur || s.id === null || live.has(s.id)) continue;
+      if (s === cur || s.id === null || live.has(s.id)) continue; // ホームだけ覚えているセッションも、閉じられたらここで消える
       for (const t of [...s.tabs]) remove(t);
       scopes.delete(s.id);
     }
@@ -358,10 +367,10 @@ function createTabs({ win, hidePane, onChange, onSettled, log = () => {} }) {
   });
 
   return {
-    open, find, layout, setCorners, setScope, prune,
+    open, find, layout, setCorners, setScope, prune, setHome,
     settled: presenter.settled, // 出すべきタブが、描けた状態で出ているか（dock.js が、窓を出してよいかの判断に使う）
     // URL なしで呼ばれたとき用: そのセッションにタブが 1 枚も無ければ空のタブを作る（列だけ出て中身が空、を避ける）
-    ensureTab: (id) => { const s = scopeOf(id); if (!s.tabs.length) activate(add(null, null, s)); },
+    ensureTab: (id) => { const s = scopeOf(id); if (!s.tabs.length) activate(add(s.home, null, s)); },
     count: (id) => scopes.get(id)?.tabs.length ?? 0,
     // 状態ファイル用: 今のセッションのタブと、セッションごとのタブの枚数
     list: () => cur.tabs.map((t) => ({ id: t.id, url: t.wc.getURL(), title: title(t), active: t === cur.active })),
