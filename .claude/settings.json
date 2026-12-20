@@ -49,7 +49,6 @@
       "Bash(pwd:*)",
       "Bash(tree:*)",
       "Bash(TZ=Asia/Tokyo date:*)",
-      "Bash(bash ~/.claude/skills/grok-search/scripts/search.sh:*)",
       "Bash(wc:*)",
       "Bash(which:*)",
       "Read",

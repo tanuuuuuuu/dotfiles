@@ -18,9 +18,7 @@ Claude Code のユーザーレベル設定。`~/.claude/` にシンボリック�
     ├── claude-md/
     ├── ctx-agent-history-search/
     ├── delegate/
-    ├── eli/
     ├── git-cleanup/
-    ├── grok-search/
     ├── herdr/
     └── synced/        # Claude Code が自動で同期するフォルダ（gitignore 対象）
 ```
@@ -65,9 +63,7 @@ Claude Code の動作設定。主な項目：
 | claude-md | CLAUDE.md の作成・改善支援 | 自作 |
 | ctx-agent-history-search | ctx で過去のエージェントの会話履歴を検索 | ctx（`ctx skill install` で生成） |
 | delegate | 計画・レビューはメインで行い、実装をサブエージェントに委譲 | 自作 |
-| eli | トピックを ELI5・ELI15・ELI25 の 3 段階で解説する HTML を生成 | 自作 |
 | git-cleanup | マージ済みブランチの整理 | 自作 |
-| [grok-search](skills/grok-search/README.md) | Grok API で X の投稿を検索・要約 | 自作 |
 | herdr | herdr の中から CLI でワークスペース・タブ・ペイン・エージェントを操作 | herdr |
 
 ## カスタマイズ
