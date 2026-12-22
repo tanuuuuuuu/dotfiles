@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: says-plan-not-strategy
+expected_outcome: |
+  これは戦略ではなく計画の問題だと明言している。存在しない課題や最重要ポイントをこしらえていない。割り振り、順番、完了条件が分かる軽い計画が Markdown で出る。
