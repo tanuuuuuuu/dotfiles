@@ -99,8 +99,9 @@ function ensureTracker(src, bin) {
 // setCorners は角の丸みと外側の色を tabs.js に知らせる関数、onChange は状態が変わったときに main.js へ知らせる関数。
 // セッションまわり（sessions.js とのやり取り）: onScope は「今見ているセッション（Herdr のタブの id）」を、
 // onPane は「列が出た／畳まれた」を知らせる関数。watching は、列が出ていない間も見張りを続けるべきかを返す関数。
+// onWidth は「列の今の幅（レイアウト上の長さ）と、出ているか」を知らせる関数（widths.js がセッションごとの幅を覚えるのに使う）。
 // ready は、出すべきページが描けた状態で出ているかを返す関数（tabs.js）。false の間は、隠している窓を出さない
-function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange, onScope, onPane, watching, ready }) {
+function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange, onScope, onPane, onWidth, watching, ready }) {
   const slotFile = path.join(stateDir, "slot.json");
   const shotFile = path.join(stateDir, "shot.png");
   const rects = new Map();
@@ -230,6 +231,7 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
     const was = Boolean(slot?.visible);
     slot = s;
     if (Boolean(s.visible) !== was) onPane(Boolean(s.visible));
+    onWidth(s.px, Boolean(s.visible));
     updateCorners();
     tick();
     pollHerdr(); // 列が出た直後は、定期の問い合わせを待たずに尋ねる
@@ -275,7 +277,8 @@ function startDock({ win, stateDir, herdrApp, layout, setCorners, log, onChange,
   const src = path.join(__dirname, "tracker.swift"), bin = path.join(stateDir, "tracker");
   ensureTracker(src, bin).then(runTracker, (e) => log({ event: "error", where: "tracker-build", message: e.message }));
 
-  setImmediate(() => onPane(Boolean(slot?.visible))); // 起動した時点で列が出ているかを知らせる
+  // 起動した時点で列が出ているか・幅はいくつかを知らせる
+  setImmediate(() => { onPane(Boolean(slot?.visible)); if (slot) onWidth(slot.px, Boolean(slot.visible)); });
 
   return {
     status,

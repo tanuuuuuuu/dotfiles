@@ -15,9 +15,12 @@ function createSessions({ tabs, pane, setBlocked, now = Date.now }) {
   let visible = false;      // 列が実際に出ているか（dock.js が paneChanged で知らせてくる）
   let settling = null;      // 自分が頼んだ出し入れの途中なら { want, until }
 
+  // セッション id では列を出しておくべきか（出しておく希望があって、ページが 1 枚でも残っている）
+  const wants = (id) => wanted.has(id) && tabs.count(id) > 0;
+
   // 今のセッションで列を出しておくべきかを決め、実際と違えば出し入れを頼む
   function reconcile() {
-    const want = wanted.has(current) && tabs.count(current) > 0;
+    const want = wants(current);
     const expected = settling && now() < settling.until ? settling.want : visible;
     if (want === expected) return;
     settling = { want, until: now() + SETTLE_MS };
@@ -52,8 +55,9 @@ function createSessions({ tabs, pane, setBlocked, now = Date.now }) {
       tabs.prune(live);
     },
     current: () => current,
+    wants,
     // 今は出ていないが、戻ったら出すブラウザが残っているか（残っている間だけ、dock.js はセッションの切り替えを見張り続ける）
-    waiting: () => [...wanted].some((id) => tabs.count(id) > 0),
+    waiting: () => [...wanted].some(wants),
   };
 }
 

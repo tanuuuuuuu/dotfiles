@@ -1,10 +1,11 @@
-// 窓に触れない「純粋な」部分（dock.js の decide、calibrate.js の findMark、sessions.js、present.js）の確認。
+// 窓に触れない「純粋な」部分（dock.js の decide、calibrate.js の findMark、sessions.js、widths.js、present.js）の確認。
 // 実行: node --test test.js（Electron は要らない。Node だけで動く）
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { decide, coveredBy } = require("./dock");
 const { findMark } = require("./calibrate");
 const { createSessions } = require("./sessions");
+const { createWidths } = require("./widths");
 const { sameAddress, toUrl } = require("./tabs");
 const { createPresenter } = require("./present");
 
@@ -167,6 +168,93 @@ test("セッション: 閉じられたセッションの記憶は捨てる（今
   assert.equal(r.s.waiting(), true); // A は残っている
   r.s.enter("B");
   assert.deepEqual(r.calls, [true, false]); // B はもう出さない
+});
+
+// widths.js の相手役。asked は Herdr に頼んだ幅、saved は最後にファイルへ渡した中身。
+// 本物と同じく、頼んだ幅は少し遅れて seen として返ってくるので、それは settle() で起こす
+function widthsRig(saved = {}) {
+  const rig = { asked: [], saved: null, clock: 0 };
+  rig.w = createWidths({ resize: (px) => rig.asked.push(px), saved, save: (all) => { rig.saved = all; }, now: () => rig.clock });
+  rig.settle = (visible = true) => rig.w.seen(rig.asked.at(-1), visible);
+  return rig;
+}
+
+test("幅: セッションを切り替えたら、そのセッションで覚えた幅を頼む。ドラッグした幅は、今のセッションにだけ覚える", () => {
+  const r = widthsRig({ A: 966, B: 560 });
+  r.w.seen(966, true);
+  r.w.enter("A");
+  assert.deepEqual(r.asked, [], "幅が合っていれば何も頼まない");
+  r.w.enter("B");
+  assert.deepEqual(r.asked, [560]);
+  r.w.seen(966, true); // 頼んだ幅が届く前の知らせ（まだ前のセッションの幅）
+  assert.equal(r.saved, null, "前のセッションの幅を、今のセッションの幅として覚えない");
+  r.settle();
+  r.w.seen(600, true); // 人が端をドラッグした
+  assert.deepEqual(r.saved, { A: 966, B: 600 });
+  r.w.enter("A");
+  assert.deepEqual(r.asked, [560, 966], "戻ったら、元のセッションの幅を頼む");
+});
+
+test("幅: まだ覚えていないセッションは、列を出したときの幅を覚える（出ていない間は覚えない）。以後は別々に覚える", () => {
+  const r = widthsRig({ A: 966 });
+  r.w.seen(966, false);
+  r.w.enter("A");
+  r.w.enter("C");
+  assert.deepEqual([r.asked, r.saved], [[], null]);
+  r.w.seen(966, true);
+  assert.deepEqual(r.saved, { A: 966, C: 966 });
+  r.w.seen(700, true);
+  assert.deepEqual(r.saved, { A: 966, C: 700 });
+});
+
+test("幅: 列を畳むセッションへ移ったとき、畳まれる前の幅（前のセッションの幅）を覚えない。あとで自分で出したら、そのときの幅を覚える", () => {
+  const r = widthsRig({ A: 1518 });
+  r.w.seen(1518, true);
+  r.w.enter("A");
+  r.w.enter("C", false); // C のセッションにはページが無いので、列はこのあと畳まれる
+  r.w.seen(1518, true);  // 畳まれる前に届いた知らせ
+  assert.equal(r.saved, null);
+  r.w.seen(1518, false);
+  r.w.seen(900, false);  // 出ていない間に、ほかの理由で幅が変わった
+  r.w.seen(900, true);   // 人が C で列を出した
+  assert.deepEqual(r.saved, { A: 1518, C: 900 });
+});
+
+test("幅: 列が出ていない間に切り替えても幅を頼む。頼んだ幅そのもの（端数の違いを含む）は、人の操作として覚えない", () => {
+  const r = widthsRig({ A: 966, B: 560 });
+  r.w.seen(966, false);
+  r.w.enter("B");
+  assert.deepEqual(r.asked, [560]);
+  r.w.seen(560.4, false);
+  r.w.seen(560.4, true);
+  assert.equal(r.saved, null);
+});
+
+test("幅: 出ていない間に頼んだ幅が通らなかったら、列が出たときに頼み直す（通らなかった幅を、ドラッグと取り違えない）", () => {
+  const r = widthsRig({ A: 966, B: 560 });
+  r.w.seen(966, false);
+  r.w.enter("B");
+  r.clock = 5000;
+  r.w.seen(966, true);
+  assert.deepEqual([r.asked, r.saved], [[560, 560], null]);
+});
+
+test("幅: 頼んだ幅が 2 秒たっても反映されなければ、あきらめる（頼み直さない・覚えた幅も消さない）。その後のドラッグは覚える", () => {
+  const r = widthsRig({ A: 966, B: 2000 }); // 2000 は列の上限を超えていて、Herdr が聞き入れない
+  r.w.seen(966, true);
+  r.w.enter("B");
+  r.clock = 1000; r.w.seen(1400, true);
+  r.clock = 2500; r.w.seen(1400, true);
+  assert.deepEqual([r.asked, r.saved], [[2000], null]);
+  r.w.seen(1200, true);
+  assert.deepEqual(r.saved, { A: 966, B: 1200 });
+});
+
+test("幅: 閉じられたセッションの幅は捨てる（今見ているセッションは残す）", () => {
+  const r = widthsRig({ A: 966, B: 560, C: 700 });
+  r.w.enter("A");
+  r.w.forget(new Set(["B"]));
+  assert.deepEqual(r.saved, { A: 966, B: 560 });
 });
 
 test("実測に失敗したら、次の再挑戦の時刻までは頼まず、時刻が来たらまた頼む（あきらめない）", () => {

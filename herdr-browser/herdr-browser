@@ -5,6 +5,7 @@
 #   herdr-browser home <url> [ターミナル] … そのセッションの「新しいタブ」で開くページを決める（何も開かない。動いている間だけ覚える）
 #     ブラウザはセッション（Herdr のタブ）限定。ターミナル（HC_TERMINAL_ID）を渡すと、そのターミナルがいる
 #     セッションに開く。渡さなければ、今見ているセッションに開く。別のセッションに切り替えると列ごと消え、戻ると出る
+#     列の幅もセッションごとに覚える（widths.js。~/.local/state/herdr-browser/widths.json）
 #   herdr-browser quit         … 終了する
 #   herdr-browser status       … 状態（JSON）を表示する
 set -eu

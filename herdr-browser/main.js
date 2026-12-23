@@ -6,6 +6,7 @@
 //   - tabs.js       … タブ、ツールバー（toolbar.html/.js/.css と preload.js）、下の角の覆い（corner.html/.js/.css）
 //   - present.js    … 見えるタブを入れ替える手順（切り替えのときに白く光らせない）
 //   - sessions.js   … ブラウザをセッション（Herdr のタブ）限定にする。セッションを切り替えたら列を畳み、戻ったら出し直す
+//   - widths.js     … 列の幅をセッション（Herdr のタブ）ごとに覚える。セッションを切り替えたら、その幅に直す
 //   - Herdr の mod（~/.config/herdr-app/mods/browser-pane）… 列を目印の色で塗り、列の様子を slot.json に書く
 // 使い方は同じフォルダの herdr-browser（シェルスクリプト）を参照。
 const { app, BaseWindow, Menu } = require("electron");
@@ -16,12 +17,14 @@ const path = require("node:path");
 const { createTabs } = require("./tabs");
 const { startDock } = require("./dock");
 const { createSessions } = require("./sessions");
+const { createWidths } = require("./widths");
 
 // 状態のフォルダ。同じ場所を herdr-browser（シェルスクリプト）・browser-pane の mod・Claude のフック
 // （~/.claude/hooks/artifact-open-in-herdr.py）も使うので、変えるときは揃える
 const STATE_DIR = path.join(os.homedir(), ".local/state/herdr-browser");
 const STATE = path.join(STATE_DIR, "state.json");
 const LOG = path.join(STATE_DIR, "log.jsonl");
+const WIDTHS = path.join(STATE_DIR, "widths.json"); // セッションごとの列の幅（widths.js）。再起動しても残す
 
 // コマンドライン（例: <electron> /path/main.js open https://… t1）から「動詞」「URL」「頼んだターミナル」を取り出す。
 // Electron/Chromium は自分用の --xxx を混ぜることがあるので、-- で始まるものは除く
@@ -55,7 +58,7 @@ function start() {
   // Dock にアイコンを出さない。Herdr の一部のように振る舞う補助アプリなので
   app.dock?.hide();
 
-  let quitting = false, tabs = null, dock = null, sessions = null, lastState = "", herdrPath = null;
+  let quitting = false, tabs = null, dock = null, sessions = null, widths = null, lastState = "", herdrPath = null;
 
   // Finder や launchd から起動されると PATH が最小限で herdr-app が見つからないことがある。
   // そのときは、ログインシェルに一度だけ場所を尋ねて覚えておく
@@ -75,8 +78,44 @@ function start() {
   function pane(show) {
     if (quitting && show) return;
     log({ event: show ? "pane-show" : "pane-hide" });
-    execFile(herdrApp(), ["do", show ? "layout.show" : "layout.hide", "--id", "browser"], { timeout: 5000 },
-      (e) => e && log({ event: "error", where: "pane", message: e.message }));
+    command([show ? "layout.show" : "layout.hide", "--id", "browser"], "pane");
+  }
+
+  // Herdr への頼みごとは 1 つずつ、頼んだ順に送る（前の頼みが終わってから次を送る）。
+  // 別々に送ると届く順が入れ替わりうる。「幅を直す → 列を出す」が逆になると、出てから幅が変わってページが伸び縮みして見える
+  let sending = Promise.resolve();
+  const send = (args, where, done = () => {}) => execFile(herdrApp(), ["do", ...args], { timeout: 5000 }, (e) => {
+    if (e) log({ event: "error", where, message: e.message });
+    done();
+  });
+  function command(args, where) {
+    if (quitting) return void send(args, where); // 終了の間際は順番を待たずに送る（待っている間にプロセスが終わると、列が出たまま残る）
+    sending = sending.then(() => new Promise((done) => send(args, where, done)));
+  }
+
+  // browser 列の幅を変える。px はレイアウト上の長さ
+  function resize(px) {
+    if (quitting) return;
+    log({ event: "width", px });
+    command(["layout.resize", JSON.stringify({ id: "browser", px })], "resize");
+  }
+
+  // セッションごとの幅をファイルに残す。端をドラッグしている間は続けて呼ばれるので、落ち着いてから 1 回だけ書く
+  let unsaved = null, saveTimer = null;
+  function flushWidths() {
+    clearTimeout(saveTimer);
+    if (!unsaved) return;
+    try { fs.writeFileSync(WIDTHS + ".tmp", JSON.stringify(unsaved) + "\n"); fs.renameSync(WIDTHS + ".tmp", WIDTHS); }
+    catch (e) { log({ event: "error", where: "widths", message: e.message }); }
+    unsaved = null;
+  }
+  function saveWidths(all) {
+    unsaved = all;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushWidths, 500);
+  }
+  function loadWidths() {
+    try { return JSON.parse(fs.readFileSync(WIDTHS, "utf8")); } catch { return {}; }
   }
 
   // 外から様子を確かめるための状態ファイル。書きかけを読まれないよう、別名で書いてから名前を付け替える
@@ -100,11 +139,19 @@ function start() {
 
   // 見ているセッションが id になった。変わったときは、ついでに、閉じられたセッションのページを片付ける
   function enter(id) {
-    if (!sessions.enter(id)) return;
+    // 幅を直す順番は、列を出すセッションなら「直してから出す」、畳むセッションなら「畳んでから直す」。
+    // 出ている列の幅を変えると、隣のターミナルとページが伸び縮みして見えるので、できるだけ出ていない間に済ませる
+    const shows = sessions.wants(id);
+    if (shows) widths.enter(id, true);
+    const changed = sessions.enter(id);
+    if (!shows) widths.enter(id, false);
+    if (!changed) return;
     log({ event: "session", id });
     ask("ls").then((ls) => {
       const live = new Set(herdrTabs(ls).map((t) => t.id));
-      if (live.size) sessions.forget(live); // 一覧が取れなかったときは片付けない（全部消してしまうので）
+      if (!live.size) return; // 一覧が取れなかったときは片付けない（全部消してしまうので）
+      sessions.forget(live);
+      widths.forget(live);
     });
   }
 
@@ -140,6 +187,7 @@ function start() {
     if (quitting) return;
     quitting = true;
     dock?.stop(); // tracker の子プロセスもここで止める
+    flushWidths();
     pane(false);
     writeState({ running: false });
     log({ event: "quit" });
@@ -180,9 +228,10 @@ function start() {
     tabs = createTabs({ win, hidePane: () => pane(false), onChange, onSettled: () => dock?.poke(), log });
     win.on("resize", tabs.layout); // dock.js も位置を変えた直後に layout を呼ぶ（こちらは、それ以外の理由で大きさが変わったとき用）
     sessions = createSessions({ tabs, pane, setBlocked: (b) => dock?.setBlocked(b) });
+    widths = createWidths({ resize, saved: loadWidths(), save: saveWidths });
     dock = startDock({
       win, stateDir: STATE_DIR, herdrApp, layout: tabs.layout, setCorners: tabs.setCorners, ready: tabs.settled, log, onChange,
-      onScope: enter, onPane: sessions.paneChanged, watching: sessions.waiting,
+      onScope: enter, onPane: sessions.paneChanged, onWidth: widths.seen, watching: sessions.waiting,
     });
     handle(request);
   });
