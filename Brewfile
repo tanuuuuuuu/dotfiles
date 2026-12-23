@@ -47,4 +47,5 @@ cask "quarto"
 cask "raindropio"
 cask "raycast"
 cask "slack"
+cask "tailscale-app"   # Tailscale（Standalone 版。外から Pi の hunt に届くため）
 cask "raspberry-pi-imager"
