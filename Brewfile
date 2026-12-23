@@ -49,3 +49,4 @@ cask "raycast"
 cask "slack"
 cask "tailscale-app"   # Tailscale（Standalone 版。外から Pi の hunt に届くため）
 cask "raspberry-pi-imager"
+cask "zen"             # Zen Browser（Arc の後継として使う、Firefox 系）
