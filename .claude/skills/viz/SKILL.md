@@ -40,11 +40,13 @@ description: データを可視化する前に、目的から型（仮説、事�
 
 ## 事実説明型
 
-- 英国政府の「[Data visualisation: charts](https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-charts)」に準拠して作る。リンク先を最後まで読んでから作り始める。色は、「どの型でも」の決まりを優先する。
+- 英国政府の「[Data visualisation: charts](https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-charts)」に準拠して作る。作る前に、このスキルのフォルダにある `fetch-guides.sh` を実行し、手元に落ちた指針の全文を最後まで読む。読めなかったら、作らずにそう伝える。色は、「どの型でも」の決まりを優先する。
 - 言いたいこと 1 つにつき、グラフを 1 つ作る。頼まれていないグラフは足さない。
 - 1 枚のページにまとめるよう頼まれたときは、one-pager スキルに従う。
 
 ## 事実報告型
 
-- デジタル庁の「[ダッシュボードデザインの実践ガイドブック](https://www.digital.go.jp/resources/dashboard-guidebook)」に準拠した手順で作る。リンク先のガイドブック（PDF）を読んでから作り始める。
+- デジタル庁の「[ダッシュボードデザインの実践ガイドブック](https://www.digital.go.jp/resources/dashboard-guidebook)」に準拠して作る。作る前に、このスキルのフォルダにある `fetch-guides.sh` を実行し、手元に落ちたガイドブックを全ページ読む。文字で全部読み、レイアウトの見本、色の割り当て、Do's Don'ts のページは画像でも見る。読めなかったら、作らずにそう伝える。
 - 作る前に、誰が見て、見たあとに何を判断し、どう動くのかを確かめる。頼み方から読み取れなければ聞く。その判断や行動につながらない情報は載せない。
+- 示唆や結論の文は書かない。数字と、比べる相手だけを見せる。判断は見る人がする。
+- 作ったあと、ガイドブックのチェックリストで確かめる。
