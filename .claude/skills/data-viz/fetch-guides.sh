@@ -1,12 +1,12 @@
 #!/bin/bash
-# viz スキルが準拠する 2 つの指針を、手元に落として読める形にする。
+# data-viz スキルが準拠する 2 つの指針を、手元に落として読める形にする。
 #   デジタル庁「ダッシュボードデザインの実践ガイドブック」: PDF、全ページの文字、ページごとの画像
 #   英国政府 Analysis Function「Data visualisation: charts」: 全文の文字
 # 取得の道具（WebFetch など）は、大きい PDF を取れず、長いページを途中で切る。それを避けるために curl で取る。
-# 落とす先は ~/.cache/viz-guides（リポジトリの外）。
+# 落とす先は ~/.cache/data-viz-guides（リポジトリの外）。
 set -euo pipefail
 
-CACHE="${VIZ_GUIDES_DIR:-$HOME/.cache/viz-guides}"
+CACHE="${DATA_VIZ_GUIDES_DIR:-$HOME/.cache/data-viz-guides}"
 UA="Mozilla/5.0"
 DIGITAL_PAGE="https://www.digital.go.jp/resources/dashboard-guidebook"
 UK_PAGE="https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-charts"

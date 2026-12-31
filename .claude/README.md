@@ -16,7 +16,7 @@ Claude Code のユーザーレベル設定。`~/.claude/` にシンボリック�
 │   └── concise.md
 └── skills/            # カスタムスキル
     ├── ctx-agent-history-search/
-    ├── dashboard/
+    ├── data-viz/
     ├── git-cleanup/
     ├── one-pager/
     ├── x-search/
@@ -61,7 +61,7 @@ Claude Code の動作設定。主な項目：
 | スキル | 説明 | 提供元 |
 |--------|------|--------|
 | ctx-agent-history-search | ctx で過去のエージェントの会話履歴を検索 | ctx（`ctx skill install` で生成） |
-| dashboard | 提示型のダッシュボードを、デジタル庁のガイドブックに準拠して作る | 自作 |
+| data-viz | データの可視化を、目的で 3 つの型（仮説、事実説明、事実報告）に作り分ける | 自作 |
 | git-cleanup | マージ済みブランチの整理 | 自作 |
 | one-pager | 人に渡せる、図解中心の 1 枚のページを作る | 自作 |
 | x-search | Grok Build（`grok` コマンド）経由で X の投稿を検索・要約 | 自作 |
