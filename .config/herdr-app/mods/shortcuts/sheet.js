@@ -29,7 +29,6 @@ export const SHEET = [
   ["追加した画面", [
     a("このショートカット一覧", "mod.open:shortcuts"),
     star(a("会話にコメント（Annotate）", "mod.open:annotate")),
-    star(a("委譲タスクの図（Delegate DAG）", "mod.open:delegate-dag")),
     a("GitHub プロジェクト（自分の担当分のタイムライン）", "mod.open:timeline"),
     star(a("コミット前の差分（Git Diff）", "my-keys.diff")),
     a("使用量の内訳（Agent Usage）", "mod.open:agent-usage"),
